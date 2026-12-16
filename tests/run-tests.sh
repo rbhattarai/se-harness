@@ -541,7 +541,7 @@ done
 # --- migrate.sh: schema migration chain (upgrade without losing project changes) ---
 MG="plugins/se-harness/scripts/migrate.sh"
 MFX="tests/fixtures/migrate"
-mg_fresh() { rm -rf "$1"; cp -r "$MFX/v1-project" "$1"; }
+mg_fresh() { rm -rf "$1"; cp -R "$MFX/v1-project" "$1"; }
 MG_TMP=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
 
 # real plugin today: schema 1, no migrations — a v1 project is simply "up to date" + baseline stamp
@@ -745,7 +745,7 @@ cpr_paths_exist() {
 }
 check "every \${CLAUDE_PLUGIN_ROOT}/<path> the commands name exists inside the plugin" cpr_paths_exist
 INST_T=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
-cp -r plugins/se-harness "$INST_T/installed"
+cp -R plugins/se-harness "$INST_T/installed"
 mkdir -p "$INST_T/proj"
 check "installed-copy: template-hash.sh works without the repo around it" \
   bash -c "cd '$INST_T/proj' && bash '$INST_T/installed/scripts/template-hash.sh' | grep -q 'AGENTS.md.tmpl'"
@@ -1146,6 +1146,53 @@ check "goal loop never has the agent set status: approved" \
 check "init installs native permission rules and the approvals dir" \
   bash -c "f=plugins/se-harness/commands/harness-init.md; grep -q 'claude-settings.json' \$f && grep -q '.harness/approvals/' \$f"
 check "update offers approval adoption for pre-1.5 projects" grep -q 'approve-requirement.sh adopt' plugins/se-harness/commands/harness-update.md
+
+# --- shell lint: shellcheck when present, `bash -n` fallback with a NOTICE when its install fails ---
+LS_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/plugins/se-harness/scripts"
+LS_T=$(mktemp -d)
+mkdir -p "$LS_T/bin" "$LS_T/lad" "$LS_T/up" "$LS_T/proj/.harness"
+printf '#!/bin/sh\necho "fake installer failed" >&2\nexit 1\n' > "$LS_T/bin/winget"
+printf '#!/bin/sh\nexit 0\n' > "$LS_T/bin/brew"   # "succeeds" but installs nothing
+chmod +x "$LS_T/bin/winget" "$LS_T/bin/brew"
+printf '#!/bin/bash\necho ok\n' > "$LS_T/proj/good.sh"
+(cd "$LS_T/proj" && git init -q . 2>/dev/null)
+# An environment with no shellcheck anywhere: plain PATH plus the fakes, empty winget/scoop dirs.
+ls_env() { env PATH="$LS_T/bin:/usr/bin:/bin" LOCALAPPDATA="$LS_T/lad" USERPROFILE="$LS_T/up" "$@"; }
+ls_uname() { # run install-shellcheck.sh as if on another OS: a fake uname first on PATH
+  printf '#!/bin/sh\necho %s\n' "$1" > "$LS_T/bin/uname"; chmod +x "$LS_T/bin/uname"; }
+
+ls_uname MINGW64_NT-10.0
+ls_env bash "$LS_SCRIPTS/install-shellcheck.sh" >"$LS_T/out" 2>&1; LS_RC=$?
+check "install-shellcheck: failed winget install exits 4 (fallback), not 0 or 1" test "$LS_RC" -eq 4
+check "install-shellcheck: notifies the user it fell back to bash -n" grep -q "falling back to the syntax-only check (bash -n)" "$LS_T/out"
+check "install-shellcheck: names the failed installer and its exit" grep -q "winget: failed (exit 1)" "$LS_T/out"
+check "install-shellcheck: gives the manual install command" grep -q "winget install --id koalaman.shellcheck" "$LS_T/out"
+ls_uname Darwin
+ls_env bash "$LS_SCRIPTS/install-shellcheck.sh" >"$LS_T/out" 2>&1; LS_RC=$?
+check "install-shellcheck: installer exits 0 but no binary -> still fallback (exit 4)" test "$LS_RC" -eq 4
+check "install-shellcheck: says the binary is still missing" grep -q "exited 0 but shellcheck still not found" "$LS_T/out"
+ls_uname Linux
+ls_env bash "$LS_SCRIPTS/install-shellcheck.sh" >"$LS_T/out" 2>&1
+check "install-shellcheck: never uses sudo" bash -c "! grep -q '^running: sudo' '$LS_T/out'"
+rm -f "$LS_T/bin/uname"
+
+(cd "$LS_T/proj" && ls_env bash "$LS_SCRIPTS/lint-shell.sh") >"$LS_T/out" 2>&1; LS_RC=$?
+check "lint-shell: no shellcheck -> bash -n fallback passes a clean repo" test "$LS_RC" -eq 0
+check "lint-shell: fallback prints a NOTICE on every run" grep -q "NOTICE: shellcheck is not installed" "$LS_T/out"
+check "lint-shell: fallback is recorded in .harness/state" grep -q '"checker":"bash -n"' "$LS_T/proj/.harness/state/lint-shell.json"
+printf '#!/bin/bash\nif then\n' > "$LS_T/proj/bad.sh"
+(cd "$LS_T/proj" && ls_env bash "$LS_SCRIPTS/lint-shell.sh") >"$LS_T/out" 2>&1; LS_RC=$?
+check "lint-shell: fallback still fails on a syntax error" test "$LS_RC" -eq 1
+(cd "$LS_T/proj" && ls_env bash "$LS_SCRIPTS/lint-shell.sh" --exclude 'bad.sh') >/dev/null 2>&1
+check "lint-shell: --exclude skips matching paths" test $? -eq 0
+(cd "$LS_T/proj" && ls_env bash "$LS_SCRIPTS/lint-shell.sh" --strict) >/dev/null 2>&1; LS_RC=$?
+check "lint-shell: --strict refuses the fallback (exit 127)" test "$LS_RC" -eq 127
+check "registry: lint.shell records the bash -n fallback" \
+  "$PY" -c "import json; d=json.load(open('plugins/se-harness/registry/recommendations.json',encoding='utf-8')); assert 'bash -n' in d['lint']['shell']['fallback']"
+check "bootstrap: a failed shellcheck install must be reported, not stop the run" \
+  grep -q "the install failed; do not stop the bootstrap" plugins/se-harness/commands/harness-bootstrap.md
+check "sync: re-offers shellcheck while the fallback is in use" grep -q "Fallback still in use" plugins/se-harness/commands/harness-sync.md
+rm -rf "$LS_T"
 
 # --- privacy invariant: plugins make no network calls (see PRIVACY.md) ---
 check "no network calls in plugin scripts" \

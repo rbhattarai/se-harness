@@ -1,0 +1,39 @@
+# AI evals in CI - copied to .github/workflows/ai-evals.yml by /harness-bootstrap when you choose it.
+# Every PR runs the code-graded REGRESSION cases with per-check gates. Model-graded (judge) and
+# capability suites run before a release (workflow_dispatch), where a person can watch the spend.
+name: AI evals
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Run the full suite (judge + capability cases) - costs money"
+        type: boolean
+        default: false
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      EVAL_NONINTERACTIVE: "1"            # never wait for a prompt: the budget cap stops the run (exit 3)
+      # Secrets for the product's model and the judge, e.g.:
+      # OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      # GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # - set up the project's own runtime/dependencies here so the targets can run
+      - name: Regression cases (code checks only)
+        if: ${{ !inputs.full }}
+        run: bash tools/harness/eval-run.sh run --split all --no-judge --compare --budget-cap 5
+      - name: Full suite
+        if: ${{ inputs.full }}
+        run: bash tools/harness/eval-run.sh run --split test --compare --budget-cap 15
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ai-eval-results
+          path: evals/results/

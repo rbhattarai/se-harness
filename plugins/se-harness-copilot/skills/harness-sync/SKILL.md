@@ -55,7 +55,7 @@ the installed plugin's own `plugin.json` (the plugin manifest that ships this co
 - `se_harness` older than the plugin version → note it in the report; Step 4 sets it to the
   plugin version after a successful sync.
 
-## Step 1 — Collect drift across four axes
+## Step 1 — Collect drift across these axes
 
 **A. Profile drift (project changed).** Run
 `bash tools/harness/scan-evidence.sh` and compare against `profile.yaml` per
@@ -125,8 +125,37 @@ server → remind that reindexing is cheap after large refactors. Check MEMORY.m
   `org.guardrails` = drift (propose adding); unit-only extra lines are fine. Never ask about
   guardrails otherwise, and never infer them.
 
+**F. AI evals.** Read-only; reports, never edits cases, rubrics or baselines.
+- *Decision*: `profile.yaml`'s `evals.status` `unset` or `deferred` → ask once, the same way as
+  observability (configure now = `/harness-bootstrap --reconfigure evals`; keep deferring; no
+  thanks). A project with no `evals:` block was set up before AI evals existed: treat it as `unset`,
+  so older projects are offered evals too. `declined` → one line, never asked again.
+- *New AI features*: section "AI / LLM FEATURES" of the scan evidence shows an LLM SDK that is
+  called but has no eval feature in `eval.config.json` → recommend `/harness-eval new-feature`.
+- *Health* (when evals are configured): run `bash tools/harness/eval-run.sh status`
+  and `eval-run.sh validate`, and report: rubrics without a valid approval (stale after an edit),
+  features with no baseline, judge items still uncalibrated, features under 20 cases or with only
+  one polarity, a `SATURATED` feature (time to add harder cases), and a last run older than 30
+  days. Run `bash tools/harness/eval-run.sh harness-check` (free, no model calls); a
+  failure means the installed hooks no longer block what they should — that is drift to fix first.
+- *Runner*: when `tools/harness/evalkit/` is vendored for CI, compare it with the plugin's copy;
+  different → propose re-copying (the Step 3 template rule applies).
+
+**G. Shell lint.**
+- *Fallback still in use*: the lockfile's shell-lint component is `fallback`, or
+  `.harness/state/lint-shell.json` says `"checker": "bash -n"` → first re-check with
+  `bash tools/harness/lint-shell.sh --which` (the user may have installed it since).
+  Found → set the component to `installed`, say so, nothing to ask. Still missing → tell the user
+  plainly that shell lint is still syntax-only, and offer the install again (confirm, then
+  `install-shellcheck.sh`, same as `/harness-bootstrap` Step 3). A second failure keeps `fallback`
+  and repeats the notice with the manual command; it never blocks the sync.
+- *New shell scripts*: the scan evidence shows `SHELL SCRIPTS count` > 0 and the lockfile has no
+  shell-lint component (not even `declined`) → offer the `/harness-bootstrap` shell-lint row.
+- *Script drift*: `tools/harness/lint-shell.sh` differs from the plugin's copy → propose re-copying
+  (the Step 3 template rule applies).
+
 ## Step 2 — Present the drift report
-One table: **axis (A-E) | item | current → proposed | action**. If everything is clean, say exactly
+One table: **axis (A-G) | item | current → proposed | action**. If everything is clean, say exactly
 that in one line and stop — no ceremony, no empty tables.
 
 ## Step 3 — Apply (only confirmed items; skip entirely on --dry-run)
@@ -150,7 +179,7 @@ that in one line and stop — no ceremony, no empty tables.
 
 ## Step 4 — Update the lockfile
 Set `updated`; set `schema_version` (if absent: 1) and `se_harness` to the plugin version;
-refresh `template_hashes`; record convention-doc statuses seen (`conventions:` entry: date, areas, stale ones); update component statuses (`installed` / `pending-manual` / `declined` / `deferred`); append to `syncs:`
+refresh `template_hashes`; record convention-doc statuses seen (`conventions:` entry: date, areas, stale ones); update component statuses (`installed` / `pending-manual` / `declined` / `deferred` / `fallback`); append to `syncs:`
 history — `{date, drift_found: [axes], applied: [...], skipped: [...]}` — so the next sync
 (and the user) can see what happened last time.
 

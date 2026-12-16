@@ -62,6 +62,22 @@
   "testing": {
     "e2e": { "plugins": ["playwright"], "note": "pairs with the se-harness e2e planner/generator/healer agents" }
   },
+  "lint": {
+    "shell": {
+      "kind": "cli",
+      "tool": "shellcheck",
+      "trigger": "the repo has *.sh files (scan-evidence.sh: SHELL SCRIPTS count > 0)",
+      "install_script": "scripts/install-shellcheck.sh",
+      "install": {
+        "windows": "winget install --id koalaman.shellcheck -e  (scoop install shellcheck if winget is missing or fails)",
+        "macos": "brew install shellcheck",
+        "linux": "apt-get install -y shellcheck | dnf install -y ShellCheck | apk add shellcheck (root only; never sudo)"
+      },
+      "run": "scripts/lint-shell.sh (vendored to tools/harness/lint-shell.sh)",
+      "fallback": "bash -n syntax check: used when shellcheck is missing or its install failed; lint-shell.sh prints a NOTICE every run and the lockfile records status 'fallback'",
+      "note": "free, offline, no account; GPLv3 binary, nothing vendored"
+    }
+  },
   "observability": {
     "choose_one": [
       "dash0",
@@ -185,6 +201,111 @@
       "Sourcegraph (sourcegraph/sourcegraph - hosted MCP; Cloud or self-hosted instance)"
       ],
       "note": "A7 bake-off pending — the first three are MCP servers configured via .mcp.json, not marketplace plugins. Two unrelated projects share the 'CodeGraph' name: codegraph-ai/CodeGraph (tree-sitter semantic graph, 42+ MCP tools, RocksDB persistent memory layer, VS Code extension) vs colbymchenry/codegraph (lightweight pre-indexed graph, CLI-installed, SQLite, native OS file-watcher auto-sync, no external services) — confirm which repo the user means before installing. colbymchenry/codegraph installs via: curl -fsSL https://raw.githubusercontent.com/colbymchenry/codegraph/main/install.sh | sh (macOS/Linux) or npm i -g @colbymchenry/codegraph, then `codegraph install` + `codegraph init [path]`. codebase-memory-mcp has its own installer: curl -fsSL https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.sh | bash. Graphify is CLI + skill based, not MCP-first: PyPI package is `graphifyy` (double-y; the CLI command stays `graphify`) — install via `uv tool install graphifyy` (or `pipx install graphifyy`), then `graphify install --project` to register a project-scoped `/graphify` skill (writes `.claude/skills/graphify/SKILL.md`, committable), or `graphify claude install --project` to also wire the PreToolUse hook that nudges (or, with `--strict`, blocks-once-per-session) raw file reads toward `graphify query` instead — a natural pairing with se-harness's own hook-enforced gates. Local tree-sitter AST parsing for code, no vector store; docs/PDF/image/video ingestion calls the assistant's model API. An `.mcp.json` route exists too if MCP access is preferred over the skill: `uv tool install \"graphifyy[mcp]\"` then `python -m graphify.serve graphify-out/graph.json`. The other drivers have their own commands too: /harness-mem-codebase-memory (install with confirmation, explicit client registration instead of the installer's auto-config of ~45 clients, per-repo index, optional cross-repo-intelligence linking, refresh), /harness-mem-codegraph (colbymchenry: install, init, register with the callers/callees/impact tools enabled, telemetry choice; codegraph-ai: register and verify only), /harness-mem-sourcegraph. If Graphify is chosen, se-harness's own /harness-mem-graphify command (not this registry entry's install line) is what /harness-bootstrap hands off to for the actual install-plus-first-build — it also handles merging multiple repos' graphs into one workspace-level graph, which a bare Graphify install doesn't do on its own. Sourcegraph is a REMOTE MCP server (Streamable HTTP) hosted by the Sourcegraph instance itself: nothing is installed locally and no index is built by se-harness - the instance indexes its connected repos, so the repo(s) must already be on it. Requires an Enterprise plan with MCP enabled (admin setting mcp.enabled, default true) and the MCP#ACCESS permission. Two deployment shapes, one config: Sourcegraph Cloud (a managed single-tenant instance, URL given by Sourcegraph) or self-hosted (your own https URL); the public sourcegraph.com site is not what this entry is for. Endpoints: <url>/.api/mcp (search, navigation, repos, history; the default) or <url>/.api/mcp/all (adds Deep Search). Auth: OAuth (interactive browser login, no secret on disk - recommended for people) or an access token with the mcp scope sent as 'Authorization: token <value>' (for headless use; the value lives in .env.harness as SOURCEGRAPH_ACCESS_TOKEN, only its name is ever written to a committed file). Tools include keyword_search, nls_search, go_to_definition, find_references, read_file, list_files, list_repos, commit_search, diff_search, compare_revisions. Because it searches every repo on the instance in one query it suits large multi-repo workspaces and replaces the per-repo index plus merge step that Graphify needs. /harness-mem-sourcegraph connects (user-scope or per-repo .mcp.json, or the Copilot equivalents), verifies and reports which workspace repos are on the instance; /harness-bootstrap hands off to it. It builds no index. Docs: https://sourcegraph.com/docs/api/mcp"
+    }
+  },
+  "evals": {
+    "note": "AI evals for the project the harness sets up. Two scopes: (1) harness-check, deterministic checks that the installed harness still blocks what it should - offered to EVERY project, costs nothing; (2) product evals for the project's own AI features - recommended when /harness-scan or stack-detector reports evals.ai_features, offered otherwise. The built-in runner (scripts/eval-run.sh, Python stdlib only) is always installed and owns the gate, approvals, budget and judge policy; adapters are optional extras the user picks in /harness-init and /harness-bootstrap installs and configures. Commands below are starting points: verified=false means check the tool's current docs (or `<cli> --help`) before running them, and never invent a flag. Keys and tokens go to .env.harness, never to eval.config.json or profile.yaml.",
+    "judge_policy": "The LLM judge must be a different model family from the model under test (e.g. an OpenAI or Gemini judge for a Claude feature). If the user cannot provide one, suggest a different model of the same family, record allow_same_family: true in eval.config.json, and say the scores are weaker. The same model never grades itself.",
+    "budget": {
+      "default_cap_usd": 15,
+      "note": "Per run, agent/target plus judge. Over the cap the runner asks on a terminal (continue raises the cap one step, or stop); with no terminal it stops with exit 3, keeps partial results, and `run --resume` continues."
+    },
+    "runner": {
+      "builtin": {
+        "label": "se-harness built-in runner (default, always installed)",
+        "kind": "native",
+        "verified": true,
+        "install": [
+          "bash ${CLAUDE_PLUGIN_ROOT}/scripts/eval-run.sh scaffold"
+        ],
+        "requires": "python >= 3.10 on PATH; no packages",
+        "note": "Golden cases (JSONL), versioned rubrics with code checks and calibrated judge items, pass^k trials, baselines with McNemar compare, the REQ gate, human approval of rubrics and improvement candidates. /harness-eval drives it."
+      }
+    },
+    "adapters": {
+      "promptfoo": {
+        "label": "promptfoo (CLI, YAML test suites, red-teaming)",
+        "kind": "npm-cli",
+        "verified": false,
+        "suits": "prompt and model comparisons, red-team / jailbreak scans, teams already on Node",
+        "install": [
+          "npm install --save-dev promptfoo"
+        ],
+        "configure": "write evals/adapters/promptfoo/promptfooconfig.yaml whose provider runs the project's target script (an exec/script provider calling evals/targets/<feature>) so both runners exercise the same entry point; run `npx promptfoo eval -c evals/adapters/promptfoo/promptfooconfig.yaml`",
+        "keys_env": [
+          "OPENAI_API_KEY or the judge provider's key"
+        ],
+        "docs": "https://www.promptfoo.dev/docs/intro/"
+      },
+      "deepeval": {
+        "label": "DeepEval (pytest-style metrics: G-Eval, RAG, agent)",
+        "kind": "pip",
+        "verified": false,
+        "suits": "Python projects, RAG metrics (faithfulness, contextual recall), pytest in CI",
+        "install": [
+          "pip install -U deepeval"
+        ],
+        "configure": "write evals/adapters/deepeval/test_<feature>.py that loads evals/features/<feature>/cases.jsonl into LLMTestCase objects and calls the same target; run `deepeval test run evals/adapters/deepeval/`. Do not run `deepeval login` unless the user wants the hosted Confident AI dashboard.",
+        "keys_env": [
+          "OPENAI_API_KEY by default for its judge - set a different-family model per the judge policy"
+        ],
+        "docs": "https://deepeval.com/docs/getting-started"
+      },
+      "arize-phoenix": {
+        "label": "Arize Phoenix (open-source tracing + evals; Arize AX is the hosted product)",
+        "kind": "pip",
+        "verified": false,
+        "suits": "seeing traces of the AI feature, turning production traces into eval cases, LLM-as-judge evals over spans",
+        "install": [
+          "pip install arize-phoenix arize-phoenix-evals"
+        ],
+        "configure": "self-hosted: `phoenix serve` (UI on http://localhost:6006 by default) and instrument the feature with the matching openinference-instrumentation-<sdk> package; hosted Arize AX: keys in .env.harness. Record the host in eval.config.json adapters[].host. `/harness-eval add-case --from-trace` turns an exported span into a case.",
+        "keys_env": [
+          "PHOENIX_API_KEY (hosted only)"
+        ],
+        "docs": "https://arize.com/docs/phoenix"
+      },
+      "langfuse-datasets": {
+        "label": "Langfuse datasets and experiments",
+        "kind": "pip-or-npm",
+        "verified": false,
+        "suits": "projects already tracing with Langfuse (the harness's own observability choice), dataset runs compared in the Langfuse UI",
+        "install": [
+          "pip install langfuse",
+          "npm install langfuse"
+        ],
+        "configure": "reuse the observability host when observability.provider is langfuse; sync evals/features/<feature>/cases.jsonl to a Langfuse dataset named <project>/<feature>; traces exported from Langfuse can be added as cases with /harness-eval add-case --from-trace.",
+        "keys_env": [
+          "LANGFUSE_PUBLIC_KEY",
+          "LANGFUSE_SECRET_KEY",
+          "LANGFUSE_BASE_URL"
+        ],
+        "docs": "https://langfuse.com/docs/evaluation/dataset-runs/datasets"
+      },
+      "braintrust": {
+        "label": "Braintrust (hosted experiments, autoevals scorers)",
+        "kind": "pip-or-npm",
+        "verified": false,
+        "suits": "teams that want a hosted experiment UI and shared scoring",
+        "install": [
+          "pip install braintrust autoevals",
+          "npm install braintrust autoevals"
+        ],
+        "configure": "write evals/adapters/braintrust/eval_<feature>.py (or .ts) using the same cases and target; run `braintrust eval evals/adapters/braintrust/`.",
+        "keys_env": [
+          "BRAINTRUST_API_KEY"
+        ],
+        "docs": "https://www.braintrust.dev/docs"
+      }
+    },
+    "harness_check": {
+      "label": "harness-check (B21): the installed hooks still block what they should",
+      "kind": "native",
+      "verified": true,
+      "install": [
+        "bash ${CLAUDE_PLUGIN_ROOT}/scripts/eval-run.sh harness-check"
+      ],
+      "note": "Runs against a temporary copy of .harness/, so it never changes the project. Recommended for every project, AI or not."
     }
   }
 }

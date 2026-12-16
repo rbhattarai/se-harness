@@ -6,6 +6,8 @@ parent: ""            # epic REQ id when this is one phase of a larger change
 phase: ""             # phase number/name within the parent
 story: ""              # Jira story key once created (system of record — A5 #4)
 test_cases: []         # XRay/Zephyr keys once created
+ai_features: []        # eval features (evals/eval.config.json) this REQ changes; the gate then needs
+                       # their req-tagged eval cases to pass on HEAD (`eval-run.sh gate --req`)
 created: YYYY-MM-DD
 goal: ""               # one sentence — the user's original ask
 ---

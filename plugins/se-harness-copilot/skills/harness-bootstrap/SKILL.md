@@ -1,6 +1,6 @@
 ---
 name: harness-bootstrap
-description: Recommend and install the harness components matching this project's profile — methodology, stack plugins, MCP servers, observability — opt-in per item, recorded in the lockfile. `--reconfigure <topic>` revisits an earlier choice (observability, memory, methodology).
+description: Recommend and install the harness components matching this project's profile — methodology, stack plugins, MCP servers, observability, AI evals — opt-in per item, recorded in the lockfile. `--reconfigure <topic>` revisits an earlier choice (observability, memory, methodology, evals).
 ---
 
 
@@ -41,8 +41,8 @@ run `/harness-init` first and stop.
 
 ## Reconfigure mode — `--reconfigure <topic>`
 Revisit a choice made earlier without re-running anything else. Topics: `observability`,
-`memory` (the structural-memory driver), `methodology`. No/unknown topic → list the three and
-stop. Only that topic's profile fields and components are touched — never the rest of the manifest.
+`memory` (the structural-memory driver), `methodology`, `evals`. No/unknown topic → list the four
+and stop. Only that topic's profile fields and components are touched — never the rest of the manifest.
 
 1. Run `bash tools/harness/decision-review.sh` and show the topic's row in words:
    "**Currently:** Langfuse @ http://localhost:3000 — configured 2026-10-13" (or `declined`,
@@ -66,10 +66,16 @@ stop. Only that topic's profile fields and components are touched — never the 
      `/harness-methodology-openspec`. The choices are se-harness (built-in) / OpenSpec / Spec Kit /
      BMAD. Remind that only se-harness (built-in) and OpenSpec are delegated to by
      `/harness-goal`.
+   - **evals** → ask which part changes: product evals on/off, adapters (add or remove), judge
+     (provider/model/family — re-apply the different-family rule from `/harness-init` Step 6b), or
+     budget. Write `profile.yaml`'s `evals:` block and the matching keys of
+     `<evals.dir>/eval.config.json` (`judge`, `budget_usd`, `adapters`), then run **Step 4c** for any
+     newly added adapter only. A removed adapter's files under `evals/adapters/<name>/` and its
+     package stay; propose the removal command, never run it.
 4. At a workspace root (no `.harness/profile.yaml`, but `workspace.yaml`): change the `shared:`
    value once, then list any unit whose own profile deviates (they keep theirs unless the user
    says otherwise) — don't loop every unit.
-5. Re-render AGENTS.md/CLAUDE.md blocks (Step 4 item 4, including the exit-3 hand-edit rule), then
+5. Re-render AGENTS.md/CLAUDE.md blocks (Step 4 item 5, including the exit-3 hand-edit rule), then
    record in the lockfile (Step 5) and report (Step 6). `--dry-run` → show what would change and stop.
 
 ## Observability setup
@@ -165,6 +171,25 @@ Read `.harness/profile.yaml` (guard: must exist — run `/harness-init` first) a
     date. If a workspace manifest exists, offer once to write the answer to
     `shared.observability` so every unit inherits it (same scoped-configuration rule as
     `/harness-init`'s methodology choice).
+- **AI evals** (not a plugin — the harness's own runner plus optional adapters). Read
+  `profile.yaml`'s `evals:` block (`/harness-init` Step 6b wrote it; a profile older than that has
+  none — treat it as `status: unset`):
+  - **harness-check** row, every project: "Install harness-check evals (the hooks still block what
+    they should; no model calls)". Recommended by default unless `evals.harness_check` is false.
+  - **product evals** row: `configured` → add "Scaffold product AI evals (`evals/`)" labeled
+    "chosen at init", recommended. `unset` → add it, **recommended** when `evals.ai_features` is
+    non-empty (or `/harness-scan` found an AI SDK that is called), neutral otherwise; ask the
+    Step 6b questions (adapters, judge, budget) only if the user selects it. `deferred` → add it
+    neutral with "(decided not yet on <date>)". `declined` → no row; one report line.
+  - one row per adapter in `evals.adapters`, from `evals.adapters.<name>` in the registry, kind
+    `eval-adapter`, labeled "chosen at init". Never add an adapter the user did not pick; mention
+    the others exist.
+  - **eval CI** row (only with product evals): "Add the eval workflow (PR: code checks, no judge,
+    $5 cap; manual full run: $15)" — neutral, GitHub Actions only.
+- **shell lint** (not a plugin — `lint.shell` in the registry) → if `/harness-scan`'s evidence shows
+  `SHELL SCRIPTS count` > 0: one row, "Lint shell scripts with shellcheck (`tools/harness/lint-shell.sh`)",
+  recommended by default. Say whether shellcheck is already on PATH (the evidence says) — then
+  nothing is installed, only the script is vendored. No `*.sh` in the repo → no row.
 - `sources`: Jira/Confluence set → `atlassian`; GitHub remote detected → `github`;
   `org.conventions_url` on Figma-backed design orgs → `figma`
 - `memory.structural` → first check `profile.yaml`'s `memory.structural_driver` (and
@@ -184,7 +209,7 @@ Never recommend a name not present in the registry file — gaps are stated, not
 
 ## Step 2 — User selection
 AskUserQuestion with multiSelect over the manifest (group: methodology / stack / cloud /
-core / observability / memory / conventions). Default-recommend the `always` group and the conventions row; everything else neutral.
+core / observability / memory / conventions / evals / lint). Default-recommend the `always` group, the conventions row and the shell-lint row; everything else neutral.
 
 ## Step 3 — Install (only selected items)
 For each selected component, by `kind`:
@@ -207,6 +232,26 @@ For each selected component, by `kind`:
   component.** Same reasoning — hand off to `/harness-methodology-openspec` instead of the bare
   `npm install -g` command; it owns the gated install-plus-`openspec init` sequence and the
   lockfile record, and it's what `/harness-goal` later expects to find already set up.
+- **shell lint**: if shellcheck is already found (`bash tools/harness/lint-shell.sh --which`
+  exits 0), install nothing. Otherwise confirm with the user (third-party binary), then run
+  `bash tools/harness/install-shellcheck.sh`. It tries winget (then scoop) on
+  Windows, brew on macOS, and the system package manager on Linux only when already root (never
+  sudo), and it checks the binary is really there afterwards.
+  - exit **0** → status `installed`.
+  - exit **4** → **the install failed; do not stop the bootstrap.** Shell lint falls back to the
+    original syntax-only check (`bash -n`), which needs nothing installed. **Tell the user right away**,
+    in its own short paragraph, not buried in the table: which installer failed and why (the script's
+    NOTICE lists each attempt), that linting still runs but only catches parse errors, and the exact
+    command to install it themselves. Record status `fallback` (Step 5). Never retry with a
+    different installer the user didn't confirm, and never use sudo.
+  Either way, continue with Step 4 item 4 (the script is vendored in both cases).
+- **eval-adapter**: install nothing until Step 4c has scaffolded `evals/` (adapters are wired to
+  its cases). Then, per adapter, confirm with the user (third-party code) and run the registry's
+  `install` command that matches the project's package manager (`npm install --save-dev …` into
+  a Node project, `pip install …` into the project's own virtualenv — never a global or system
+  Python; if no venv exists, print the command and mark `pending-manual`). Registry entries marked
+  `verified: false` → check the tool's current docs or `<cli> --help` first and say so; never
+  invent a flag. Then do its `configure` step (Step 4c item 5).
 - **mcp**: render the needed entries from `tools/harness/templates/mcp.json.tmpl` into the project's
   `.mcp.json` (merge — never clobber existing servers; secrets stay `${VAR}` references
   to `.env.harness`).
@@ -237,13 +282,23 @@ connection.
    Mention plainly that it can't cover the workspace-level merge (a hook only sees the repo its
    session is in) — `/harness-mem-graphify`'s own "Keeping this fresh automatically" section
    covers that gap and what to do about it.
-4. Re-render AGENTS.md/CLAUDE.md blocks via
+4. **Shell lint** (selected): copy `tools/harness/lint-shell.sh` to
+   `tools/harness/lint-shell.sh` (never overwrite an edited copy) and run it once:
+   `bash tools/harness/lint-shell.sh`. Findings on day one are normal — report the count, don't fix
+   them unasked. With shellcheck missing it prints a NOTICE and runs `bash -n`; it repeats that NOTICE
+   on every run and writes `.harness/state/lint-shell.json` (`"checker": "bash -n"`), so the
+   fallback is never silent. If the project has GitHub Actions CI, offer (neutral) a job running
+   `bash tools/harness/lint-shell.sh --strict` — shellcheck ships on `ubuntu-latest`, and `--strict`
+   makes CI fail rather than quietly fall back.
+5. Re-render AGENTS.md/CLAUDE.md blocks via
    `bash tools/harness/render-block.sh <target> <block-file>` so the generated
    block reflects what's now installed.
    If it exits **3**, the generated block was hand-edited since the last render and was left
    untouched (`<target>.seaa.proposed` holds the new version): show the user a diff of the two,
    and ask keep-mine / take-new / merge. Only on take-new re-run with `--force` (the edited block
    is saved to `<target>.seaa.bak`). Never pass `--force` without asking.
+   With shell lint selected, the block says to run `bash tools/harness/lint-shell.sh` after changing
+   a `*.sh` file.
 
 ## Step 4b — Conventions (only if selected in Step 2)
 Run the `/harness-conventions` flow directly, in this same run, for this repo (for a workspace,
@@ -252,15 +307,66 @@ workspace root). It is interactive by design — it asks you to confirm rules �
 up front that this part takes a few minutes. If they declined it, say it can be run any time and
 that `/harness-goal` will offer it again when a goal touches an area without a confirmed doc.
 
+## Step 4c — AI evals (only for the rows selected in Step 2)
+Everything here is idempotent and never overwrites a file the user has edited.
+
+1. **Scaffold** (product evals selected): `bash tools/harness/eval-run.sh scaffold`.
+   It creates `evals/` from `tools/harness/templates/evals/` (or `.harness/evals/` when the
+   project already has an unrelated `evals/` dir — it refuses to mix, and says so). An existing
+   promptfoo/DeepEval/Phoenix setup found by `/harness-scan` stays where it is: the scaffold adds
+   the harness files beside it, and Step 4c item 5 points the adapter at the existing config.
+2. **Features**: for each entry in `evals.ai_features`, `eval-run.sh new-feature <name> --kind <kind>
+   --family <model_family> --target-cmd "<command>"`, where the command runs that feature's entry point once per case (stdin:
+   case JSON; stdout: `{output, ...}` — see `evals/targets/README.md`). Write the small target
+   adapter script if the project has none, show it, and leave the first golden cases to
+   `/harness-eval add-case` (or to `/harness-goal`'s story step). No feature yet → skip; say
+   `/harness-eval new-feature` adds one later.
+3. **Config**: write the judge (provider, model, family, key env-var **name**, `allow_same_family`),
+   `budget_usd` and chosen `adapters` into `evals/eval.config.json`. Then run
+   `eval-run.sh validate`; it must exit 0 (warnings are fine on day one: fewer than 20 cases, no
+   reference answers yet). Make sure `.env.harness` has an empty line for the judge key's env var
+   (append only; the user fills it in).
+4. **Rubric approval**: every rubric needs a human approval record before a push or PR. Tell the
+   user to review `evals/features/<f>/rubric.json` and run
+   `bash tools/harness/approve-eval-change.sh rubric <f>` **themselves** — the
+   approval guard blocks an agent from running it, by design (same mechanism as REQ approval).
+   Until then `gate-check.sh` blocks push/PR with "an AI-eval rubric has no valid human approval".
+5. **Adapters** (after their install in Step 3): write each one's config under
+   `evals/adapters/<name>/` so it reads the **same** `evals/features/<f>/cases.jsonl` and calls the
+   **same** target command — one golden set, several runners. Use the registry's `configure` text;
+   keys go to `.env.harness` as empty lines. The built-in runner stays the one the gate reads;
+   adapters are for their dashboards, red-teaming and extra metrics.
+6. **harness-check** (selected): run `bash tools/harness/eval-run.sh harness-check`.
+   It copies `.harness/` to a temp dir and checks that the gate blocks a push with a draft REQ, the
+   approval guard blocks an agent approving, and the hooks are wired. Any failure is a broken
+   install: show it and fix the wiring before continuing (do not mark it installed).
+7. **CI** (eval CI selected, GitHub Actions): copy `tools/harness/templates/evals/ci/github-actions-evals.yml`
+   to `.github/workflows/evals.yml` (never overwrite) and vendor the runner so CI needs no plugin:
+   copy `scripts/eval-run.sh`, `scripts/eval-approval.sh` and `scripts/evalkit/` to `tools/harness/`
+   (Copilot projects already vendor there). Say which repo secret the full run needs (the judge
+   key's env-var name).
+8. **AGENTS.md block**: include the evals lines (where the evals live, `/harness-eval` to run them,
+   "never edit a rubric to make a failing case pass; propose it with `/harness-eval-improve`") in
+   the Step 4 item 5 re-render.
+9. Record `evals: {status, dir, adapters, judge, budget_usd, harness_check, ci, decided}` in
+   `profile.yaml`.
+
 ## Step 5 — Record in the lockfile
 Update `.harness/agentstack.lock`: for every component — name, source, version (if known),
-install method, status (`installed` / `pending-manual` / `declined` / `deferred`), date. Declined items are
+install method, status (`installed` / `pending-manual` / `declined` / `deferred` / `fallback`), date.
+`fallback` is shell lint's "install failed, `bash -n` in use" (record the failed installer and its
+exit in a `note`); `/harness-sync` re-offers the install. Declined items are
 recorded too, so `/harness-sync` doesn't re-nag about them; `deferred` means "not yet" and
 `/harness-sync` asks again. Decisions that aren't components (observability: none / not yet) live
-in `profile.yaml`'s `observability:` block — the lockfile alone can't carry them.
+in `profile.yaml`'s `observability:` block — the lockfile alone can't carry them. AI evals add the
+components `se-harness-evals` (kind `native`, the scaffold), `harness-check` (kind `native`, with the
+date of its last pass) and one `eval-adapter` per adapter; the evals decision itself lives in
+`profile.yaml`'s `evals:` block.
 
 ## Step 6 — Report
-Installed / pending-manual / declined table; exact manual commands for anything pending;
+Installed / pending-manual / fallback / declined table; exact manual commands for anything pending.
+If shell lint is `fallback`, repeat it here in one line above the table ("shellcheck didn't install —
+shell lint is syntax-only (`bash -n`) until you run: <command>"), even though Step 3 already said it;
 then a **Next commands** list built from what happened, in this order, only the lines that apply:
 1. `/harness-mem-codebase-memory` or `/harness-mem-codegraph` — if that is the driver and the install,
    registration or first index did not complete (declined, or a unit failed).
@@ -271,5 +377,8 @@ then a **Next commands** list built from what happened, in this order, only the 
 2. `/harness-mem-wiki [source]` — if non-code sources are configured and the wiki is empty
    (name the sources; remind that credentials go in the workspace `.env.harness`).
 3. `/harness-conventions` — if skipped.
+3b. Approve each eval rubric yourself: `approve-eval-change.sh rubric <feature>` — if product evals
+   were scaffolded. Then `/harness-eval run` for a first baseline (say it costs model calls, capped
+   at the budget).
 4. `/harness-goal <your first goal>` — `/harness-goal` runs a preflight that re-checks 1-3 and
    offers to fix any that are still missing.

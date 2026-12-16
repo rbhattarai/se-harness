@@ -24,7 +24,30 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
 - **`structural-memory` skill**: one interface (status, query, impact, refresh) over graphify, codebase-memory-mcp,
   CodeGraph, Sourcegraph and none; commands and agents call it instead of each driver.
 - **Shared agent fragments** (`templates/fragments/`, `sync-agent-fragments.sh --check`).
-- **CI**: shellcheck, eval Layer 1 (skips missing private fixtures) and a macOS portability job.
+- **Shell lint for projects**: `/harness-bootstrap` offers a shellcheck row when the repo has `*.sh` files. It installs shellcheck (`install-shellcheck.sh`: winget then scoop on Windows, brew on macOS, the system package manager on Linux only as root, never sudo) and vendors `tools/harness/lint-shell.sh`. **If the install fails** (winget error, no package manager, or a "successful" install that leaves no binary), the bootstrap carries on: lint falls back to the syntax-only `bash -n` check, the user is told right away and again in the report, the lockfile records `fallback`, every lint run prints a NOTICE, and `/harness-sync` re-offers the install. `/harness-goal`'s gate runs it when a diff touches a `*.sh` file.
+- **CI**: shellcheck over every tracked shell script (`tests/lint-shell.sh --strict`, also runnable locally; `--strict` fails instead of falling back), eval Layer 1 (skips missing private fixtures) and a macOS portability job.
+- **AI evals in every project the harness sets up** ([docs/ai-evals/](docs/ai-evals/README.md)):
+  - `/harness-init` asks about evals (Step 6b): product evals, optional adapters (promptfoo, DeepEval, Arize
+    Phoenix, Langfuse datasets, Braintrust), the judge, and the budget.
+  - `/harness-bootstrap` scaffolds `evals/`, installs and configures the chosen adapters, and runs harness-check
+    (Step 4c, `--reconfigure evals`).
+  - New `/harness-eval` and `/harness-eval-improve` commands. The engine is `eval-run.sh` plus the stdlib-only
+    `evalkit` package.
+  - Rubric changes and improvement candidates need a human approval (`approve-eval-change.sh`). `gate-check.sh`
+    blocks push/PR on an unapproved or edited rubric; `approval-guard.sh` stops agents approving.
+  - `/harness-goal` adds REQ-tagged eval cases for AI features and runs `eval-run.sh gate --req` before the PR.
+  - `/harness-scan` detects AI features (`scan-evidence.sh` "AI / LLM FEATURES", the stack-detector
+    `evals.ai_features` facet).
+  - `/harness-sync` re-asks a deferred decision and reports eval health.
+- **Judge and budget policy**, the same for the harness's own evals and for project evals:
+  - The judge must be a different model family. A same-family judge must be a different model, opted into
+    explicitly, and is stamped on every result.
+  - One judge call per rubric item, with an `unknown` verdict. Errors never pass.
+  - $15 cap per run: asks before going over, and stops with exit 3 (resumable) when nobody can be asked.
+- **Harness evals**:
+  - pass^k trials with a suspect flag, versioned rubrics (`evals/rubrics/`), `should`/`should_not` polarity.
+  - Version stamps, and McNemar in `--compare`.
+  - A new `reviewer` Layer-2 suite and a release eval gate (CONTRIBUTING.md).
 
 ### Changed
 - **One hook-input parser** (`hook-input.sh`) for every surface. Fixes Copilot CLI payloads (`toolArgs` as a JSON
@@ -36,6 +59,8 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
 - Copilot `hooks.json` is generated from `templates/copilot-hooks.json` and no longer maintained by hand.
 
 ### Upgrade notes
+- Existing projects have no `evals:` block in `profile.yaml`; `/harness-sync` treats that as `unset` and offers AI
+  evals once. Run `/harness-bootstrap --reconfigure evals` to set them up directly.
 - REQs already `approved` before this version have no approval record: run
   `approve-requirement.sh adopt` once (or `/harness-update`), otherwise gates report `no-record`.
 - Copilot projects: re-run the bootstrap to refresh `.github/hooks`.

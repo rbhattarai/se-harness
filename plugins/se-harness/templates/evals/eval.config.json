@@ -1,0 +1,19 @@
+{
+ "schema": 1,
+ "_doc": "AI evals for this project - see README.md. Edited by /harness-eval; secrets never go here (API keys come from the environment).",
+ "trials": {"k": 3, "reliability": "pass^k"},
+ "budget": {"max_usd_per_run": 15},
+ "judge": {
+  "provider": "",
+  "model": "",
+  "family": "",
+  "allow_same_family": false,
+  "price_per_mtok": {"input": null, "output": null},
+  "gate_uncalibrated": false,
+  "calibration": {"min_tpr": 0.9, "min_tnr": 0.9, "min_labels": 10}
+ },
+ "compare": {"item_tolerance": 0.1},
+ "runner": "builtin",
+ "adapters": [],
+ "features": {}
+}

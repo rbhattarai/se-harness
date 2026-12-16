@@ -159,7 +159,11 @@ def run_agent(prompt: str, cwd: Path, *, model: str | None, budget: float, timeo
         run.error = f"timeout after {timeout}s"
         run.ok = False
     run.cmd = cmd
+    RUN_LOG.append(run)
     return run
+
+
+RUN_LOG: list[AgentRun] = []     # every finished run, so a trial can total its turns (l23.sampled)
 
 
 def new_session() -> str:
@@ -168,51 +172,10 @@ def new_session() -> str:
 
 # ----------------------------------------------------------------------------- judge
 
-JUDGE_PROMPT = """You are a strict reviewer grading one artifact against yes/no questions.
-Answer ONLY from the material below; do not assume anything that is not written there.
-If the material does not clearly establish "yes", the answer is "no".
-
-=== MATERIAL ===
-{material}
-=== END MATERIAL ===
-
-Questions:
-{questions}
-
-Reply with a single JSON object and nothing else, mapping each question number (as a string) to
-{{"answer": "yes" or "no", "evidence": "<=20 words quoting or pointing at the material"}}."""
-
-
-def judge(material: str, questions: list[str], *, model: str | None, budget: float = 0.50,
-          dry_run: bool = False) -> tuple[list[tuple[str, bool, str]], float]:
-    """Pinned-prompt LLM judge. Returns ([(question, passed, evidence)], cost_usd)."""
-    qs = "\n".join(f"{i}. {q}" for i, q in enumerate(questions, 1))
-    prompt = JUDGE_PROMPT.format(material=material[:60000], questions=qs)
-    if dry_run:
-        return [(q, True, "dry-run") for q in questions], 0.0
-    cmd = [*claude_bin(), "-p", "--output-format", "json", "--setting-sources", "project",
-           "--strict-mcp-config", "--permission-mode", "dontAsk", "--max-budget-usd", f"{budget:.2f}",
-           "--no-session-persistence"]
-    if model:
-        cmd += ["--model", model]
-    import tempfile
-    with tempfile.TemporaryDirectory(prefix="se-judge-") as td:
-        p = subprocess.run(cmd, cwd=td, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           timeout=300, input=prompt)       # via stdin: the material can exceed the Windows argv limit
-    cost = 0.0
-    try:
-        outer = json.loads(p.stdout)
-        cost = float(outer.get("total_cost_usd") or 0.0)
-        body = str(outer.get("result", ""))
-    except json.JSONDecodeError:
-        return [(q, False, "judge returned non-JSON envelope") for q in questions], cost
-    m = re.search(r"\{.*\}", body, re.S)
-    try:
-        verdict = json.loads(m.group(0)) if m else {}
-    except json.JSONDecodeError:
-        verdict = {}
-    out = []
-    for i, q in enumerate(questions, 1):
-        v = verdict.get(str(i)) or {}
-        out.append((q, str(v.get("answer", "")).strip().lower() == "yes", str(v.get("evidence", ""))[:120]))
-    return out, cost
+def judge(material: str, items: list, cfg, budget=None) -> tuple[list, float]:
+    """One criterion per judge call (evalkit.judge). `items` are rubric items ({"id", "question",
+    "pass", "fail", "examples", "critical"}) or bare question strings. Returns ([Verdict], cost_usd)."""
+    from evalkit import judge as ej
+    norm = [it if isinstance(it, dict) else {"question": str(it)} for it in items]
+    verdicts = ej.judge_items(cfg, material, norm, budget)
+    return verdicts, sum(v.cost_usd or 0.0 for v in verdicts)

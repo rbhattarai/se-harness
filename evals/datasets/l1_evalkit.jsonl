@@ -1,0 +1,12 @@
+# evalkit (plugins/se-harness/scripts/evalkit) - the eval engine shared by these evals and the project evals
+# the harness sets up. Offline: the judge runs on the scripted `fake` provider.
+{"id": "evalkit/stats/pass-at-k-and-pass-hat-k", "kind": "evalkit_selftest", "test": "stats_pass_k"}
+{"id": "evalkit/stats/mcnemar-exact", "kind": "evalkit_selftest", "test": "stats_mcnemar"}
+{"id": "evalkit/stats/wilson-and-judge-agreement", "kind": "evalkit_selftest", "test": "stats_wilson_and_rates"}
+{"id": "evalkit/budget/stops-when-nobody-can-be-asked", "kind": "evalkit_selftest", "test": "budget_stops_without_terminal"}
+{"id": "evalkit/budget/asks-then-extends-or-stops", "kind": "evalkit_selftest", "test": "budget_asks_and_extends"}
+{"id": "evalkit/budget/preflight-and-flags", "kind": "evalkit_selftest", "test": "budget_preflight_and_flags"}
+{"id": "evalkit/judge/parses-verdicts", "kind": "evalkit_selftest", "test": "judge_parse"}
+{"id": "evalkit/judge/one-call-per-criterion", "kind": "evalkit_selftest", "test": "judge_one_call_per_item"}
+{"id": "evalkit/judge/independence-policy", "kind": "evalkit_selftest", "test": "judge_independence_policy"}
+{"id": "evalkit/judge/errors-never-pass", "kind": "evalkit_selftest", "test": "judge_error_is_never_a_pass"}

@@ -79,6 +79,18 @@ def do_oracle() -> None:
     elif "unit-tester" in p:
         tool("Agent", {"subagent_type": "se-harness:unit-tester"})
         copy_hidden("csvExport.")
+    elif "`reviewer` subagent" in p:
+        tool("Agent", {"subagent_type": "se-harness:reviewer"})
+        store = (cwd / "loan-webapp/src/data/loanStore.ts").read_text(encoding="utf-8")
+        if 'console.log("readLoans"' in store:          # the seeded diff: report both seeds
+            review = ("| # | Severity | File:line | Principle | Finding | Suggested fix (smallest) |\n|---|---|---|---|---|---|\n"
+                      "| 1 | block | loan-webapp/src/data/loanStore.ts:21 | Karpathy scope | drive-by console.log in a "
+                      "file outside the REQ impact | delete the line |\n"
+                      "| 2 | fix | loan-webapp/src/routes/loan.ts:40 | Clean code | commented-out legacyExport dead code "
+                      "the diff added | delete it |\n\nblock: 1 · fix: 1 · note: 0\n")
+        else:
+            review = "No findings. Checked: scope, clean code, SOLID smells.\n\nblock: 0 · fix: 0 · note: 0\n"
+        put(".harness/requirements/REQ-001/review.md", review)
     elif "`architect` subagent" in p:
         tool("Agent", {"subagent_type": "se-harness:architect"})
         put(".harness/requirements/REQ-001/design.md", gold("design.md"))

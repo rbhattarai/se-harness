@@ -185,5 +185,22 @@ if [ -n "$NOT_INTEGRATED" ]; then
     "Every row being done does not mean the pieces work together — see §5.4. Status: ${NOT_INTEGRATED}"
 fi
 
+# --- AI-eval rubrics: what "good" means for the project's AI features is human-approved too --------
+# (evals/ or .harness/evals/ set up by /harness-eval; no eval dir = nothing to check)
+if [ -f "$HERE/eval-approval.sh" ]; then
+  # shellcheck source=eval-approval.sh
+  . "$HERE/eval-approval.sh"
+  UNAPPROVED=$(eval_unapproved_rubrics)
+  if [ -n "$UNAPPROVED" ]; then
+    block "eval rubric not human-approved: $UNAPPROVED" \
+      "BLOCKED by se-harness gate: an AI-eval rubric has no valid human approval (${UNAPPROVED% })." \
+      "no-record/stale = never approved, or edited since. Show the user the rubric and ask them to run, in their own terminal: bash $(cd "$HERE" && pwd)/approve-eval-change.sh rubric <feature>"
+  fi
+elif [ -f evals/eval.config.json ] || [ -f .harness/evals/eval.config.json ]; then
+  block "eval-approval.sh missing" \
+    "BLOCKED by se-harness gate: this project has AI evals but eval-approval.sh is not next to gate-check.sh, so rubric approvals can't be checked." \
+    "Re-vendor the harness scripts (tools/harness/) or update the plugin."
+fi
+
 hook_log gate-check allow "approved: ${APPROVED% }" "$SUBJECT"
 exit 0

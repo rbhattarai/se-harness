@@ -104,8 +104,9 @@ done
 
 # --- scripts: bundled for reference + easy vendoring (commands expect them at tools/harness/) ---
 cp "$SRC"/scripts/*.sh "$OUT/scripts/"
-rm -rf "$OUT/scripts/migrations" && cp -r "$SRC"/scripts/migrations "$OUT/scripts/"
-rm -rf "$OUT/scripts/doc-registry" && cp -r "$SRC"/scripts/doc-registry "$OUT/scripts/"
+rm -rf "$OUT/scripts/migrations" && cp -R "$SRC"/scripts/migrations "$OUT/scripts/"
+rm -rf "$OUT/scripts/doc-registry" && cp -R "$SRC"/scripts/doc-registry "$OUT/scripts/"
+rm -rf "$OUT/scripts/evalkit" && mkdir -p "$OUT/scripts/evalkit" && cp "$SRC"/scripts/evalkit/*.py "$OUT/scripts/evalkit/"
 # --- templates + registry: the commands read these; ship them so no framework checkout is needed ---
 rm -rf "$OUT/templates" "$OUT/registry"
 cp -R "$SRC/templates" "$OUT/templates"

@@ -3,6 +3,7 @@
 # Keeps HITL gate 1 human: the agent may draft and refine a requirement, but approving it is the
 # human's act (approve-requirement.sh, run in their own terminal). Blocks the agent from:
 #   - running approve-requirement.sh (except its read-only `status` subcommand)
+#   - running approve-eval-change.sh (AI-eval rubrics and /harness-eval-improve candidates; except `status`)
 #   - writing anything under .harness/approvals/ (edit tools, or shell writes/moves/deletes)
 #   - setting `status: approved` in a REQ that isn't already approved (edit tools or sed/perl/...)
 # A seatbelt, not a sandbox (see irreversible-cmd.sh): it stops an agent from skipping the human
@@ -58,6 +59,14 @@ fi
 if printf '%s' "$CMD" | grep -q 'approve-requirement'; then
   printf '%s' "$CMD" | grep -qE 'approve-requirement(\.sh)?["'\'']?[[:space:]]+status([[:space:]]|$|[;&|])' \
     || block "agent ran approve-requirement" "$CMD"
+fi
+if printf '%s' "$CMD" | grep -q 'approve-eval-change'; then
+  if ! printf '%s' "$CMD" | grep -qE 'approve-eval-change(\.sh)?["'\'']?[[:space:]]+status([[:space:]]|$|[;&|])'; then
+    hook_log approval-guard block "agent ran approve-eval-change" "$CMD"
+    echo "BLOCKED by se-harness: only a human can approve an eval rubric or an improvement candidate." >&2
+    echo "Show the user what changed and ask them to run, in their own terminal: bash $(cd "$HERE" && pwd)/approve-eval-change.sh rubric <feature> | candidate <id>" >&2
+    exit 2
+  fi
 fi
 # Portable word boundaries (BSD grep has no \b): a writer program, a redirect, or an in-place edit.
 WRITES='(>|(^|[^[:alnum:]_.-])(tee|rm|mv|cp|touch|mkdir|ln|install|dd|perl|python[0-9.]*|node|ruby|truncate)([^[:alnum:]_.-]|$)|sed[[:space:]]+(-[a-zA-Z]*i|--in-place)|git[[:space:]]+(rm|mv|checkout|restore|reset|stash))'

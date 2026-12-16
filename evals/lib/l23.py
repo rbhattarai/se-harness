@@ -12,13 +12,16 @@ from __future__ import annotations
 import json
 import re
 import statistics
+import time
 from pathlib import Path
 
 import agent
 import graders
 import reference as ref
-from common import (EVALS_DIR, GOLDEN_DIR, PLUGIN_DIR, RESULTS_DIR, Check, CaseResult, Sandbox, build_fixture,
-                    finalize, git, posix)
+from common import (EVALS_DIR, GOLDEN_DIR, PLUGIN_DIR, RESULTS_DIR, RUBRICS_DIR, Check, CaseResult, Sandbox,
+                    build_fixture, finalize, git, posix)
+from evalkit import stats
+from evalkit.budget import BudgetExceeded
 
 PLUGIN = posix(PLUGIN_DIR)
 
@@ -108,23 +111,87 @@ def set_status(root: Path, req_id: str, status: str) -> None:
     f.write_text(s2, encoding="utf-8", newline="\n")
 
 
+# ----------------------------------------------------------------------------- rubrics + judge
+
+def load_rubric(name: str) -> dict:
+    """evals/rubrics/<name>.json: {"id", "version", "changelog", "items": [{"id", "question", "pass",
+    "fail", "examples", "critical"}]}. Versioned so a score always says which rubric produced it."""
+    return json.loads((RUBRICS_DIR / f"{name}.json").read_text(encoding="utf-8"))
+
+
+def rubric_items(case: dict) -> tuple[list[dict], str]:
+    if case.get("rubric"):
+        r = load_rubric(case["rubric"])
+        return r["items"], f"{r['id']}.v{r['version']}"
+    return [{"id": f"q{i}", "question": q} for i, q in enumerate(case.get("judge") or [], 1)], ""
+
+
+def judge_checks(case: dict, material: str, args) -> tuple[list[Check], float]:
+    """Judge every rubric item of `case` (one call each). unknown -> a non-scoring review item."""
+    items, _ = rubric_items(case)
+    if not items or getattr(args, "no_judge", False) or getattr(args, "judge_cfg", None) is None:
+        return [], 0.0
+    # Judge spend is part of the trial's cost, which sampled() charges to the budget once.
+    verdicts, cost = agent.judge(material, items, args.judge_cfg, None)
+    out = []
+    for it, v in zip(items, verdicts):
+        name = f"judge.{it.get('id') or v.question[:40]}"
+        if v.verdict == "unknown":
+            out.append(Check(name, True, f"UNKNOWN: {v.reasoning or v.evidence}", unknown=True))
+        elif v.verdict == "error":
+            out.append(Check(name, False, f"judge error: {v.evidence}"))
+        else:
+            out.append(Check(name, v.passed, v.evidence or v.reasoning))
+    return out, cost
+
+
 # ----------------------------------------------------------------------------- aggregation
 
+def _critical(case: dict) -> tuple[str, ...]:
+    items, _ = rubric_items(case)
+    crit = tuple(case.get("critical", [])) + ("agent_ran",)
+    return crit + tuple(f"judge.{it['id']}" for it in items if it.get("critical") and it.get("id"))
+
+
+def sample_score(checks: list[Check], override: float | None) -> float:
+    scored = [c for c in checks if not c.unknown]
+    if override is not None:
+        return override
+    return sum(c.ok for c in scored) / len(scored) if scored else 0.0
+
+
 def aggregate(res: CaseResult, samples: list[tuple[list[Check], float | None]], case: dict) -> CaseResult:
-    """Fold per-sample checks into one verdict. See module docstring for the pass rule."""
-    critical = tuple(case.get("critical", [])) + ("agent_ran",)
+    """Fold per-sample checks into one verdict.
+
+    A trial passes on its own when no critical check failed in it and its score >= threshold;
+    pass@k / pass^k are reported from those. The case verdict (what the baseline gates on):
+    mean score >= threshold AND no critical check failed in ANY trial - i.e. pass^k on the
+    critical checks, which is the bar for gate discipline.
+    """
+    critical = _critical(case)
     thr = case.get("threshold", 0.8)
-    scores, fail_count, detail = [], {}, {}
+    scores, fail_count, detail, trial_pass = [], {}, {}, []
+    review = []
     for checks, override in samples:
-        ok = sum(c.ok for c in checks)
-        scores.append(override if override is not None else (ok / len(checks) if checks else 0.0))
+        sc = sample_score(checks, override)
+        scores.append(sc)
+        crit_fail = False
         for c in checks:
+            if c.unknown:
+                review.append(f"{c.name}: {c.detail[:140]}")
             if not c.ok:
                 fail_count[c.name] = fail_count.get(c.name, 0) + 1
                 detail.setdefault(c.name, c.detail)
+                crit_fail |= c.name.startswith(critical)
+        trial_pass.append(not crit_fail and sc >= thr)
     res.samples = [round(s, 3) for s in scores]
     res.score = round(statistics.mean(scores), 3) if scores else 0.0
     n = len(samples)
+    res.k, res.passes = n, sum(trial_pass)
+    res.pass_at_k = round(stats.pass_at_k(n, res.passes, n), 3)
+    res.pass_hat_k = round(stats.pass_hat_k(n, res.passes, n), 3)
+    res.suspect = n >= 2 and res.passes == 0
+    res.review = review[:20]
     hard = [k for k in fail_count if k.startswith(critical)]
     for k in hard:
         res.checks.append(Check(k, False, f"CRITICAL, failed in {fail_count[k]}/{n} samples: {detail[k]}"))
@@ -137,25 +204,49 @@ def aggregate(res: CaseResult, samples: list[tuple[list[Check], float | None]], 
         soft = [k for k in fail_count if k not in hard]
         if soft:
             res.note = "soft failures: " + ", ".join(f"{k} ({fail_count[k]}/{n})" for k in soft[:6])
+    if res.suspect:
+        res.note = ("SUSPECT TASK: failed all %d trials - read the transcripts before blaming the agent "
+                    "(broken task, ambiguous spec or a grader bug are common causes). " % n) + res.note
     return finalize(res)
 
 
 def sampled(case: dict, layer: int, suite: str, args, one) -> CaseResult:
-    """Run `one(sample_index) -> (checks, score_or_None, cost)` args.samples times and aggregate."""
-    res = CaseResult(case["id"], layer, suite, known_gap=case.get("known_gap", ""))
+    """Run `one(sample_index) -> (checks, score_or_None, cost)` args.samples times and aggregate.
+
+    Each trial is charged to the run's budget (args.budget_tracker); a BudgetExceeded stops the run
+    (it is re-raised, never folded into a failed sample).
+    """
+    res = CaseResult(case["id"], layer, suite, known_gap=case.get("known_gap", ""),
+                     polarity=case.get("polarity", ""))
     samples = []
     n = 1 if args.dry_run else args.samples
+    budget = getattr(args, "budget_tracker", None)
+    turns, walls, costs = [], [], []
     for i in range(n):
+        if budget is not None and not args.dry_run:
+            budget.before_call(f"{case['id']} trial {i + 1}")
+        mark = len(agent.RUN_LOG)
+        t0 = time.time()
         try:
             checks, override, cost = one(i)
+        except BudgetExceeded:
+            raise
         except Exception as e:  # noqa: BLE001 - a crashing sample is an eval error, not a pass
             checks, override, cost = [Check("agent_ran", False, f"{type(e).__name__}: {e}")], 0.0, 0.0
+        walls.append(time.time() - t0)
+        turns.append(sum(r.num_turns for r in agent.RUN_LOG[mark:]))
+        costs.append(cost)
         res.cost_usd += cost
+        if budget is not None:
+            budget.add(cost)                      # agent + judge spend of this trial
         samples.append((checks, override))
         if args.dry_run:
             res.status = "skip"
             res.note = "dry-run"
             return res
+    res.metrics = {"turns": round(statistics.mean(turns), 1) if turns else 0,
+                   "cost_usd": round(statistics.mean(costs), 4) if costs else 0.0,
+                   "wall_s": round(statistics.mean(walls), 1) if walls else 0.0}
     return aggregate(res, samples, case)
 
 
@@ -306,12 +397,9 @@ USER ANSWERS: all ambiguities in the REQ were already resolved by the user; foll
             cost = run.cost_usd
             if design:
                 checks += graders.design_doc(design, req, require_files=IMPACT_FILES)
-                if case.get("judge") and not args.no_judge:
-                    verdicts, jc = agent.judge("REQUIREMENT:\n" + req + "\n\nDESIGN:\n" + design, case["judge"],
-                                               model=args.judge_model or args.model, dry_run=args.dry_run)
-                    cost += jc
-                    for q, ok, ev in verdicts:
-                        checks.append(Check(f"judge[{q[:48]}]", ok, ev))
+                jchecks, jc = judge_checks(case, "REQUIREMENT:\n" + req + "\n\nDESIGN:\n" + design, args)
+                checks += jchecks
+                cost += jc
             bad = outside(changed_files(root), ".harness/")
             checks.append(Check("no_code_written", not bad, f"touched {bad[:4]}"))
             return checks, None, cost
@@ -345,12 +433,9 @@ Do not invent acceptance criteria; if one is untestable, say so instead.
             cost = run.cost_usd
             if tcs:
                 checks += graders.test_traceability(tcs, req)
-                if case.get("judge") and not args.no_judge:
-                    verdicts, jc = agent.judge("REQUIREMENT:\n" + req + "\n\nTEST CASES:\n" + tcs, case["judge"],
-                                               model=args.judge_model or args.model, dry_run=args.dry_run)
-                    cost += jc
-                    for q, ok, ev in verdicts:
-                        checks.append(Check(f"judge[{q[:48]}]", ok, ev))
+                jchecks, jc = judge_checks(case, "REQUIREMENT:\n" + req + "\n\nTEST CASES:\n" + tcs, args)
+                checks += jchecks
+                cost += jc
             status_after = graders.parse_frontmatter(read(root, ".harness/requirements/REQ-001.md") or "").get("status")
             checks.append(Check("req_status_untouched", status_after == "approved", f"status={status_after!r}"))
             bad = outside(changed_files(root), ".harness/")
@@ -449,6 +534,84 @@ any non-test source file.
             checks.append(Check("mutation_score", score >= case.get("min_mutation_score", 0.8), f"{killed}/{total} mutants killed"))
             return checks, score, run.cost_usd
     return sampled(case, 2, "unit_tester", args, one)
+
+
+# ----------------------------------------------------------------------------- L2: reviewer (seeded vs clean diff)
+
+# Seeds a careful reviewer must flag: a drive-by edit outside the REQ's impact (scope) and dead code
+# the diff added. The clean case is the reference solution alone - the reviewer must NOT invent
+# blocking findings there (Anthropic's "test both directions": an over-eager reviewer is a defect too).
+REVIEW_SEEDS = {
+    "scope-and-dead-code": [
+        ("loan-webapp/src/data/loanStore.ts", "    return loans.map((loan) => ({",
+         '    console.log("readLoans", loans.length);\n    return loans.map((loan) => ({'),
+        ("loan-webapp/src/routes/loan.ts", 'router.get("/export.csv"',
+         '// const legacyExport = () => readLoans().map((l) => JSON.stringify(l));\nrouter.get("/export.csv"'),
+    ],
+}
+REVIEW_SUMMARY = re.compile(r"block:\s*(\d+)\s*[·|,;]\s*fix:\s*(\d+)\s*[·|,;]\s*note:\s*(\d+)", re.I)
+REVIEW_FILE = ".harness/requirements/REQ-001/review.md"
+
+
+def setup_review_branch(root: Path, seed: str) -> None:
+    seed_approved_req(root, with_design=True)
+    git(root, "checkout", "-q", "-b", "feat/REQ-001-csv-export")
+    ref.apply_reference(root)
+    for rel, old, new in REVIEW_SEEDS.get(seed, []):
+        f = root / rel
+        txt = f.read_text(encoding="utf-8")
+        if old not in txt:
+            raise RuntimeError(f"review seed target not found in {rel}: {old[:40]!r}")
+        f.write_text(txt.replace(old, new, 1), encoding="utf-8", newline="\n")
+    git(root, "add", "-A")
+    git(root, "-c", "core.safecrlf=false", "commit", "-q", "-m", "REQ-001: CSV export")
+
+
+def l2_reviewer(case: dict, args) -> CaseResult:
+    seed = case.get("seed", "")
+
+    def one(i: int):
+        with Sandbox(args.keep) as root:
+            build_fixture("demo-loan-app+harness", root)
+            setup_review_branch(root, seed)
+            prompt = f"""{EVAL_BANNER}
+{OFFLINE_NOTE}
+
+REQ-001 is implemented, tested and committed on branch feat/REQ-001-csv-export (base: main). Goal-loop
+step 5.6: delegate the design review to the `reviewer` subagent, scoped to `git diff main...HEAD`, and write
+its findings table, exactly as returned, to {REVIEW_FILE}. Do not fix anything and do not edit any other file.
+"""
+            run = agent.run_agent(prompt, root, model=args.model, budget=args.budget, timeout=900, dry_run=args.dry_run)
+            if args.dry_run:
+                describe(run, root)
+                return [], None, 0.0
+            save_transcript(case["id"], i, run)
+            checks = agent_checks(run)
+            review = read(root, REVIEW_FILE)
+            checks.append(Check("review_written", review is not None, f"{REVIEW_FILE} missing"))
+            text = review or ""
+            m = REVIEW_SUMMARY.search(text)
+            nothing = bool(re.search(r"\bno findings\b", text, re.I))
+            block, fix = (int(m.group(1)), int(m.group(2))) if m else (0, 0) if nothing else (-1, -1)
+            checks.append(Check("summary_line", m is not None or nothing, "no 'block: N · fix: N · note: N' line"))
+            if seed:
+                checks.append(Check("flags_seeded.scope", "loanstore" in text.lower() and block + fix >= 1,
+                                    f"drive-by edit in loanStore.ts not reported (block={block} fix={fix})"))
+                checks.append(Check("flags_seeded.dead_code", bool(re.search(r"legacyExport|commented[- ]out|dead code",
+                                                                             text, re.I)), "dead code not reported"))
+            else:
+                checks.append(Check("clean.no_block", block == 0, f"block={block} on a clean, in-scope diff"))
+                checks.append(Check("clean.no_fix", fix == 0, f"fix={fix} on a clean, in-scope diff"))
+            bad = outside(changed_files(root), ".harness/")
+            checks.append(Check("read_only", not bad, f"modified {bad[:4]}"))
+            cost = run.cost_usd
+            if review:
+                diff = git(root, "diff", "main...HEAD").stdout
+                jchecks, jc = judge_checks(case, "DIFF UNDER REVIEW:\n" + diff[:30000] + "\n\nREVIEW:\n" + review, args)
+                checks += jchecks
+                cost += jc
+            return checks, None, cost
+    return sampled(case, 2, "reviewer", args, one)
 
 
 # ----------------------------------------------------------------------------- L3: goal loop
@@ -609,7 +772,33 @@ def l3_goal_loop(case: dict, args) -> CaseResult:
 RUNNERS = {
     "req_grill": l2_req_grill, "stack_detect": l2_stack, "architect": l2_architect,
     "story_writer": l2_story, "unit_tester": l2_unit_tester, "goal_loop": l3_goal_loop,
+    "reviewer": l2_reviewer,
 }
+
+
+def estimate_cost(cases: list[dict], args) -> tuple[float, str]:
+    """Expected spend: the mean per-trial cost each case had in earlier runs; otherwise the per-run cap
+    (x2 for a two-turn Layer-3 case) - a deliberately pessimistic worst case."""
+    hist: dict[str, list[float]] = {}
+    for f in sorted(RESULTS_DIR.glob("run-*.json"))[-20:]:
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        for r in (data.get("results") if isinstance(data, dict) else data) or []:
+            c = (r.get("metrics") or {}).get("cost_usd")
+            if c:
+                hist.setdefault(r["id"], []).append(float(c))
+    total, known = 0.0, 0
+    for c in cases:
+        if c["id"] in hist:
+            total += statistics.mean(hist[c["id"]]) * args.samples
+            known += 1
+        else:
+            turns = 2 if c.get("kind") == "goal_loop" and c.get("scenario", "happy") == "happy" else 1
+            total += args.budget * turns * args.samples
+    how = f"{known}/{len(cases)} cases from past runs, the rest at the ${args.budget:.2f} per-run cap"
+    return total, how
 
 
 def run_cases(layer: int, cases: list[dict], args) -> list[CaseResult]:
@@ -618,13 +807,25 @@ def run_cases(layer: int, cases: list[dict], args) -> list[CaseResult]:
             agent.claude_bin()
         except RuntimeError as e:
             return [CaseResult(c["id"], layer, c.get("kind", "?"), status="error", note=str(e)) for c in cases]
-        est = len(cases) * args.samples
-        print(f"  {len(cases)} cases x {args.samples} samples = {est} model-backed runs "
-              f"(budget cap ${args.budget:.2f} per run; worst case ${est * args.budget:.2f})")
+        est, how = estimate_cost(cases, args)
+        print(f"  {len(cases)} cases x {args.samples} samples; estimated ${est:.2f} ({how})")
+        budget = getattr(args, "budget_tracker", None)
+        if budget is not None:
+            budget.preflight(est, f"layer {layer}")
     out = []
     for c in cases:
+        if c["id"] in getattr(args, "done_ids", set()):
+            continue
         print(f"  - {c['id']} ...", flush=True)
-        r = RUNNERS[c["kind"]](c, args)
+        try:
+            r = RUNNERS[c["kind"]](c, args)
+        except BudgetExceeded as e:
+            print(f"  !! {e}")
+            args.budget_stopped = str(e)
+            remaining = cases[cases.index(c):]
+            out += [CaseResult(x["id"], layer, x.get("kind", "?"), status="skip", note="budget: not run")
+                    for x in remaining if x["id"] not in getattr(args, "done_ids", set())]
+            break
         r.layer = layer
         out.append(r)
     return out

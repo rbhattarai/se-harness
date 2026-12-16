@@ -37,6 +37,25 @@ Output: a **proposal table** — every claim carries evidence and confidence.
   test file placement, naming patterns. This is the ECC `inherit-legacy-style` job: propose each
   inferred convention separately so the user can accept/reject one at a time.
 
+## AI-feature detection (the evals.ai_features facet)
+The "AI / LLM FEATURES" section of the evidence lists model SDKs, agent frameworks, vector stores,
+prompt files and any eval setup already in the repo. Use it to decide whether the project has
+**AI features of its own** (which makes product AI evals a recommendation, not just an offer):
+- Apply rule 1: an SDK in a manifest is "maybe". Look for a client being constructed or called
+  (`new Anthropic(`, `OpenAI(`, `generateText(`, `ChatOpenAI(`, `Kernel.CreateBuilder`) before
+  saying "yes".
+- For each feature, report: **location** (file or module), **entry point** (the function a
+  test could call with one input), **kind** (`chat`, `rag`, `agent`, `classifier`,
+  `extraction`, `summarisation`, `other`) and **model family** (anthropic, openai, google,
+  mistral, meta, local, unknown) from the SDK or model id in code.
+- The model family matters later: the eval judge must be a **different** family from the one
+  the feature uses. Report it even when unsure, with confidence `low`.
+- An existing eval setup (`promptfooconfig.yaml`, DeepEval tests, `evals/`, Langfuse/Phoenix
+  instrumentation) is reported as such, so `/harness-bootstrap` builds on it instead of
+  replacing it.
+- No AI feature found is a valid answer (`evals.ai_features: []`). The harness still installs
+  its own harness-check evals in every project.
+
 ## Output format (the proposal)
 | field | proposed value | evidence | confidence |
 |---|---|---|---|
@@ -44,6 +63,7 @@ Output: a **proposal table** — every claim carries evidence and confidence.
 | stack.messaging | kafka | kafkajs@2 + `new Kafka(` in src/events/ | high |
 | org.internal_libraries | @acme/ui | .npmrc scope → npm.acme.io; 41 imports | high |
 | org.preferred_libraries | use dayjs never moment | dayjs only, 0 moment imports | medium |
+| evals.ai_features | support-bot (rag, src/bot/answer.ts:answer, openai) | `openai@4` + `new OpenAI(` in src/bot; pgvector | high |
 
 Rules with `low` confidence or detected inconsistencies MUST go to the user as questions,
 never silently into the profile.

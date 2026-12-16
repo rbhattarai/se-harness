@@ -86,6 +86,31 @@ observability:              # agent-session tracing (Langfuse / OpenTelemetry-st
                              # manifest exists. Set/changed by /harness-bootstrap [--reconfigure
                              # observability]; surfaced and re-asked (if deferred) by /harness-sync.
 
+evals:                      # AI evals for THIS project (see /harness-eval). A recorded decision, like
+                             # observability. Two scopes: harness_check (every project) and product evals
+                             # for the project's own AI features (recommended when ai_features is non-empty).
+  status: unset             # unset | deferred | declined | configured  (same meaning as observability.status)
+  dir: evals                # where eval-run.sh scaffold put eval.config.json (evals/ or .harness/evals/)
+  ai_features: []           # from /harness-scan (stack-detector): [{name, location, entry, kind, model_family}]
+  runner: builtin           # the plugin's own runner (scripts/eval-run.sh) - always present, owns the gate
+  adapters: []              # optional extras chosen in /harness-init, installed by /harness-bootstrap:
+                             # promptfoo | deepeval | arize-phoenix | langfuse-datasets | braintrust
+  judge:                    # NO secrets here: the key's env var NAME only, value in .env.harness
+    provider: null          # openai | azure-openai | openai-compatible | gemini | anthropic | claude-cli | command
+    model: null
+    family: null            # must differ from the family of the model under test
+    allow_same_family: false  # true only when the user had no other family; a different model is still required
+  budget_usd: 15            # per run (target + judge). Over it: ask on a terminal, stop with exit 3 otherwise
+  harness_check: true       # deterministic check that the installed hooks still block what they should
+  ci: false                 # true when bootstrap copied the eval CI workflow
+  decided: ""               # YYYY-MM-DD of the last decision
+
+lint:
+  shell:                    # set by /harness-bootstrap when the repo has *.sh files
+    status: unset           # unset | installed | fallback | declined
+    checker: ""             # shellcheck | "bash -n" (fallback: shellcheck failed to install)
+    script: tools/harness/lint-shell.sh
+
 gate:                       # HITL gate enforcement (gate-check.sh). Approval itself is always a human
                              # record: .harness/approvals/REQ-NNN.approval, written by approve-requirement.sh.
   scope: strict             # strict   a push/PR/deploy must map to a REQ (branch name, commit message)

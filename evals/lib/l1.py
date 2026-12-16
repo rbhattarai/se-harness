@@ -325,11 +325,17 @@ def run_pipeline_selftest(case: dict) -> CaseResult:
             res.status, res.note = "skip", "node or a local node_modules checkout not found"
             return res
     fake = str(Path(__file__).resolve().parent / "fake_claude.py")
-    old = {k: os.environ.get(k) for k in ("EVAL_CLAUDE_BIN", "EVAL_FAKE_MODE")}
+    old = {k: os.environ.get(k) for k in ("EVAL_CLAUDE_BIN", "EVAL_FAKE_MODE", "EVAL_FAKE_JUDGE")}
     os.environ["EVAL_CLAUDE_BIN"] = json.dumps([sys.executable, "-I", fake])
     os.environ["EVAL_FAKE_MODE"] = case["mode"]
-    args = SimpleNamespace(samples=1, dry_run=False, keep=False, model=None, judge_model=None,
-                           budget=1.0, no_judge=True)
+    judge_cfg = None
+    if case.get("fake_judge"):                 # exercise the judge path with scripted verdicts
+        from evalkit.judge import JudgeConfig
+        os.environ["EVAL_FAKE_JUDGE"] = json.dumps(case["fake_judge"])
+        judge_cfg = JudgeConfig(provider="fake", model="fake-judge", family="test")
+    args = SimpleNamespace(samples=case.get("samples", 1), dry_run=False, keep=False, model=None, judge_model=None,
+                           budget=1.0, no_judge=judge_cfg is None, judge_cfg=judge_cfg, budget_tracker=None,
+                           done_ids=set())
     try:
         out = l23.RUNNERS[target["kind"]](target, args)
     finally:
@@ -346,15 +352,120 @@ def run_pipeline_selftest(case: dict) -> CaseResult:
         names = {c.name for c in out.failed_checks}
         res.checks.append(Check("the right checks fired", set(case["expect_failed"]) <= names,
                                 f"expected {case['expect_failed']} among {sorted(names)[:8]}"))
+    if "expect_review" in case:
+        res.checks.append(Check("judge 'unknown' verdicts reach the review queue", bool(out.review) == case["expect_review"],
+                                f"review={out.review[:2]}"))
+    if "expect_suspect" in case:
+        res.checks.append(Check("all-trials-failed case is flagged suspect", out.suspect == case["expect_suspect"],
+                                f"suspect={out.suspect} k={out.k} passes={out.passes}"))
+    if "expect_pass_hat_k" in case:
+        res.checks.append(Check("pass^k reported", out.pass_hat_k == case["expect_pass_hat_k"],
+                                f"pass^k={out.pass_hat_k} pass@k={out.pass_at_k}"))
     if case["mode"] == "oracle" and want == "pass":
         res.checks.append(Check("oracle scores 1.0", (out.score or 0) >= 0.999, f"score={out.score} soft={out.note}"))
+    return finalize(res)
+
+
+# ----------------------------------------------------------------------------- evalkit self-tests
+
+def run_evalkit_selftest(case: dict) -> CaseResult:
+    """evalkit's statistics, budget and judge plumbing, offline (fake judge provider)."""
+    import evalkit_tests
+    res = CaseResult(case["id"], 1, "evalkit", known_gap=case.get("known_gap", ""))
+    res.checks += evalkit_tests.TESTS[case["test"]]()
+    return finalize(res)
+
+
+# ----------------------------------------------------------------------------- project evals (eval-run.sh)
+
+def _json_path(obj, path: str):
+    for part in path.split("."):
+        if isinstance(obj, list) and part.isdigit():
+            obj = obj[int(part)] if int(part) < len(obj) else None
+        elif isinstance(obj, dict):
+            obj = obj.get(part)
+        else:
+            return None
+    return obj
+
+
+def run_project_eval(case: dict) -> CaseResult:
+    """A scripted project with an 'AI feature' (a deterministic stand-in target) driven through
+    eval-run.sh / approve-eval-change.sh / the gate hooks, step by step. Offline; the judge is `fake`.
+
+    case: files {relpath: content} ({python} -> this interpreter), req [...] (approved REQs get a
+    human record), steps [{script, args, stdin, env, expect_exit, stdout_contains, stdout_lacks,
+    hook_command} | {json: relpath, path, equals | gte | contains} | {write: {relpath: content}} |
+    {exists: relpath} | {absent: relpath}]
+    """
+    import os
+    import sys
+    res = CaseResult(case["id"], 1, case.get("suite", "project_eval"), known_gap=case.get("known_gap", ""))
+    py = Path(sys.executable).as_posix()
+    with Sandbox() as root:
+        build_fixture("empty", root, init_git=True)
+        files = {k: (v.replace("{python}", py) if isinstance(v, str) else json.dumps(v, indent=1).replace("{python}", py))
+                 for k, v in (case.get("files") or {}).items()}
+        apply_files(root, files)
+        write_reqs(root, case.get("req"))
+        approve_reqs(root, case.get("req"))
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "fixture", "--allow-empty")
+        base_env = dict(os.environ, EVAL_NONINTERACTIVE="1")
+        for k in ("EVAL_JUDGE_PROVIDER", "EVAL_JUDGE_MODEL", "EVAL_JUDGE_FAMILY", "EVAL_FAKE_JUDGE"):
+            base_env.pop(k, None)
+        for n, st in enumerate(case["steps"], 1):
+            tag = f"step{n}"
+            if "write" in st:
+                apply_files(root, {k: (v if isinstance(v, str) else json.dumps(v, indent=1)).replace("{python}", py)
+                                   for k, v in st["write"].items()})
+                if st.get("commit"):
+                    git(root, "add", "-A")
+                    git(root, "commit", "-q", "-m", f"step {n}")
+                continue
+            if "json" in st:
+                f = root / st["json"]
+                data = json.loads(f.read_text(encoding="utf-8")) if f.exists() else None
+                got = _json_path(data, st["path"]) if data is not None else None
+                if "equals" in st:
+                    ok = got == st["equals"]
+                elif "gte" in st:
+                    ok = isinstance(got, (int, float)) and got >= st["gte"]
+                else:
+                    ok = got is not None and st["contains"] in json.dumps(got)
+                res.checks.append(Check(f"{tag}:{st['json']}:{st['path']}", ok, f"got {str(got)[:160]!r}"))
+                continue
+            if "exists" in st or "absent" in st:
+                rel = st.get("exists") or st.get("absent")
+                want = "exists" in st
+                res.checks.append(Check(f"{tag}:{'exists' if want else 'absent'}[{rel}]", (root / rel).exists() == want, ""))
+                continue
+            env = dict(base_env, **{k: (json.dumps(v) if not isinstance(v, str) else v) for k, v in (st.get("env") or {}).items()})
+            if "hook_payload" in st:
+                stdin = json.dumps(st["hook_payload"])
+            elif "hook_command" in st:
+                stdin = payload(st["hook_command"])
+            else:
+                stdin = st.get("stdin", "")
+            args = [a.replace("{scripts}", posix(SCRIPTS_DIR)) for a in st.get("args", [])]
+            p = run([bash(), posix(SCRIPTS_DIR / st["script"]), *args], cwd=root, stdin=stdin,
+                    timeout=st.get("timeout", 120), env=env)
+            out = p.stdout + p.stderr
+            exp = st.get("expect_exit", 0)
+            res.checks.append(Check(f"{tag}:{st['script']} {' '.join(args)[:40]} exit", p.returncode == exp,
+                                    f"exit {p.returncode}, expected {exp}; {out.strip()[-300:]!r}"))
+            for sub in _as_list(st.get("stdout_contains")):
+                res.checks.append(Check(f"{tag}:contains[{sub[:30]}]", sub in out, out.strip()[-300:]))
+            for sub in _as_list(st.get("stdout_lacks")):
+                res.checks.append(Check(f"{tag}:lacks[{sub[:30]}]", sub not in out, out.strip()[-300:]))
     return finalize(res)
 
 
 # ----------------------------------------------------------------------------- driver
 
 RUNNERS = {"hook": run_hook, "newreq": run_newreq, "grader_selftest": run_grader_selftest,
-           "reference_check": run_reference_check, "pipeline_selftest": run_pipeline_selftest}
+           "reference_check": run_reference_check, "pipeline_selftest": run_pipeline_selftest,
+           "evalkit_selftest": run_evalkit_selftest, "project_eval": run_project_eval}
 
 
 def run_case(case: dict) -> CaseResult:

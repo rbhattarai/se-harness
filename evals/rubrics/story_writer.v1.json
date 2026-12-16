@@ -1,0 +1,15 @@
+{
+ "id": "story_writer",
+ "version": 1,
+ "changelog": ["v1: the four yes/no questions from l2_artifacts.jsonl, split into one judge call each, with PASS/FAIL definitions"],
+ "items": [
+  {"id": "traces_no_invention", "question": "Does every test case trace to an acceptance criterion in the REQUIREMENT, with no invented extra requirements?",
+   "pass": "each test case cites or clearly corresponds to a criterion and none adds behaviour the REQ does not ask for", "fail": "a test case has no criterion behind it, or tests behaviour the REQ excludes"},
+  {"id": "concrete_steps", "question": "Does each test case give concrete preconditions, steps and expected results (not vague outcomes)?",
+   "pass": "every case has data/preconditions, actions and an observable expected value", "fail": "any case says only 'works correctly' or similar"},
+  {"id": "escaping_case", "question": "Is the escaping criterion (comma, double quote, newline) covered by a test case that uses such a value?",
+   "pass": "a case uses a value containing at least one of those characters and states the expected quoted output", "fail": "no such case"},
+  {"id": "empty_store_case", "question": "Is the empty-store criterion covered by a test case expecting only the header row?",
+   "pass": "a case with an empty store expects exactly the header row", "fail": "no such case, or it expects something else"}
+ ]
+}

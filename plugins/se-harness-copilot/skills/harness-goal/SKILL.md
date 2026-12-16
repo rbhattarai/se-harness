@@ -204,6 +204,18 @@ Delegate to **story-writer**: Jira story + XRay/Zephyr test cases via Atlassian 
 system of record; local copies in `REQ-NNN/`). Story key + test-case keys land in the REQ
 frontmatter. The story ID threads through branch names, commits, and the PR from here on.
 
+**AI features** (the REQ adds or changes behaviour that an LLM produces — a prompt, a model, a
+retrieval step, an agent tool — and `evals/eval.config.json` exists): story-writer also writes the
+**eval cases** for it, next to the test cases. List the eval feature names in the REQ's
+`ai_features:` frontmatter (`/harness-eval new-feature <name>` first if one is new). For each
+acceptance criterion the model is responsible for, add at least one case with
+`"req": "REQ-NNN"` via `/harness-eval add-case`: a `should` case and, where it matters, a
+`should_not` case (it must refuse, must not invent, must not call a tool), each with a `reference`
+answer that proves it is solvable. Cases start as `capability`; graduating them to `regression`
+happens later with `promote`, never by hand-editing. Changing a rubric is not part of this step:
+if the criteria need a new rubric item, propose it, and the user approves it with
+`approve-eval-change.sh rubric <feature>` themselves.
+
 ## 5. Design + implement  *(architect → implementers, isolated worktrees)*
 
 **No `workspace-plan.md`** (0-1 component, the common case): proceed with 1-5 below, unchanged.
@@ -247,7 +259,9 @@ sibling repo from here, it says so and falls back to the step-5 handoff: tell th
 4. Merge task branches back sequentially into the REQ integration branch; run **unit-tester**
    then **integration-tester** on the merged result. `worktree-task.sh remove` each done task
    (it refuses on uncommitted work — that's deliberate).
-5. Automated gate (no human needed): full test suite green, lint clean, org-validate clean,
+5. Automated gate (no human needed): full test suite green, lint clean (including
+   `bash tools/harness/lint-shell.sh` when the diff touches a `*.sh` file and shell lint is set up —
+   if it ran the `bash -n` fallback, say in the evidence that the scripts were only syntax-checked), org-validate clean,
    and `bash tools/harness/contract-check.sh --` clean — if a provided contract
    changed, list the impacted consumer units in the REQ and create linked consumer tasks
    before proceeding. **Convention review**: check the diff against the matching convention
@@ -262,6 +276,16 @@ sibling repo from here, it says so and falls back to the step-5 handoff: tell th
    implementer, then re-run the tests and the reviewer once; a second round still red goes to the
    user rather than looping. `note` findings are listed in the PR evidence, not fixed. The reviewer
    never edits, and no refactor happens here beyond what a finding asks for.
+7. **AI-eval gate** *(only when the REQ lists `ai_features`)*: run
+   `bash tools/harness/eval-run.sh run --feature <f> --compare` for each listed
+   feature (it states its cost estimate first and stops at the budget cap — exit 3 means the cap
+   was hit: ask the user whether to continue with `run --resume --yes-over-budget` or stop), then
+   `bash tools/harness/eval-run.sh gate --req REQ-NNN`. Red (a regression case
+   failing, a regression against the baseline, the REQ's own cases failing, an unapproved rubric,
+   or results older than HEAD) → back to the owning implementer with the failing case ids, the same
+   as a failing test. Never make it green by editing cases, rubrics or baselines; a case that seems
+   wrong is a question for the user. `unknown` judge verdicts are listed for the user to read, not
+   counted as passes.
 
 ## 6. E2E tests  *(planner → generator → healer)*
 **OpenSpec REQ**: `openspec/changes/<change-id>/specs/`'s scenarios are already written in a
@@ -276,7 +300,7 @@ workspace-orchestrator's integration check (step 5, item 4) exercises — don't 
 narrower e2e suite that only covers this repo's slice.
 
 ## 7. Pull request  ⛔ HITL GATE 2
-Present the evidence table: diff summary, unit/integration/e2e results, org-rule compliance, convention-doc compliance (rule numbers cited; areas with no confirmed doc), design-review result (`review.md`: findings fixed / open notes, or "skipped: size S"),
+Present the evidence table: diff summary, unit/integration/e2e results, org-rule compliance, convention-doc compliance (rule numbers cited; areas with no confirmed doc), design-review result (`review.md`: findings fixed / open notes, or "skipped: size S"), AI-eval result when the REQ lists `ai_features` (per feature: pass^k, regressions vs baseline, unknowns to read, cost, the results file — or "no AI features"),
 anything hand-rolled because no internal component fit. If `workspace-plan.md` exists, include
 its current row statuses **and** `integration:` result in the evidence — `gate-check.sh` blocks
 the PR itself while any row isn't `done` or `integration:` isn't `passed` (phase 8, §5.4: rows

@@ -63,6 +63,22 @@ and must be resolved or justified before PR.
 - Goal-driven: turn tasks into verifiable goals (test first, then implement); loop until verified.
 - Wrong/right examples per principle: `coding-discipline` skill.
 
+{{#evals.configured}}
+## AI evals
+<!-- Section omitted unless evals.status is configured. -->
+- This project's AI features have golden cases and rubrics in `{{evals.dir}}/` (`README.md` there). Run them with `/harness-eval`.
+- A change to a prompt, model, retrieval step or agent tool is a code change: add `req`-tagged eval cases for it and pass `eval-run.sh gate --req REQ-NNN` before the PR.
+- Never edit a rubric, baseline, label or a case's reference to make a failing case pass. Propose changes with `/harness-eval-improve`; a human approves them (`approve-eval-change.sh`), never an agent.
+- The eval judge is a different model family from the feature it grades; runs stop at the ${{evals.budget_usd}} cap unless the user agrees to continue.
+{{/evals.configured}}
+
+{{#lint.shell.enabled}}
+## Shell scripts
+<!-- Section omitted unless lint.shell.status is installed or fallback. -->
+- After changing a `*.sh` file, run `bash {{lint.shell.script}}`; fix what it reports before committing.
+- If it prints a NOTICE that shellcheck is missing, the check was syntax-only (`bash -n`): say so in your summary, don't claim the scripts are linted.
+{{/lint.shell.enabled}}
+
 ## Workflow
 Goals go through `/harness-goal`: grill → deep-dive → refined REQ (⛔ human approves) → Jira
 story + XRay tests → implement in worktrees → e2e (planner/generator/healer) → ⛔ human PR gate

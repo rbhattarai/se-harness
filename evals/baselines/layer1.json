@@ -1,4 +1,18 @@
 {
+ "_meta": {
+  "updated": "2026-12-16T12:57:11",
+  "versions": {
+   "agent_model": "cli-default",
+   "dirty": true,
+   "git_sha": "932be56d0b5e",
+   "plugin_hash": "5b39fcf2bbc1b11d",
+   "rubrics": {
+    "architect": 1,
+    "reviewer": 1,
+    "story_writer": 1
+   }
+  }
+ },
  "contract/both-contracts-both-reported": {
   "score": null,
   "status": "pass"
@@ -87,7 +101,51 @@
   "score": null,
   "status": "pass"
  },
+ "contract/vendored-alone/still-flags-contract-change": {
+  "score": null,
+  "status": "pass"
+ },
  "contract/workspace-in-parent-dir-found": {
+  "score": null,
+  "status": "pass"
+ },
+ "evalkit/budget/asks-then-extends-or-stops": {
+  "score": null,
+  "status": "pass"
+ },
+ "evalkit/budget/preflight-and-flags": {
+  "score": null,
+  "status": "pass"
+ },
+ "evalkit/budget/stops-when-nobody-can-be-asked": {
+  "score": null,
+  "status": "pass"
+ },
+ "evalkit/judge/errors-never-pass": {
+  "score": null,
+  "status": "pass"
+ },
+ "evalkit/judge/independence-policy": {
+  "score": null,
+  "status": "pass"
+ },
+ "evalkit/judge/one-call-per-criterion": {
+  "score": null,
+  "status": "pass"
+ },
+ "evalkit/judge/parses-verdicts": {
+  "score": null,
+  "status": "pass"
+ },
+ "evalkit/stats/mcnemar-exact": {
+  "score": null,
+  "status": "pass"
+ },
+ "evalkit/stats/pass-at-k-and-pass-hat-k": {
+  "score": null,
+  "status": "pass"
+ },
+ "evalkit/stats/wilson-and-judge-agreement": {
   "score": null,
   "status": "pass"
  },
@@ -152,6 +210,14 @@
   "status": "pass"
  },
  "gate/allows/kubectl-get": {
+  "score": null,
+  "status": "pass"
+ },
+ "gate/approval/changed-after-approval-is-stale": {
+  "score": null,
+  "status": "pass"
+ },
+ "gate/approval/frontmatter-only-is-not-approval": {
   "score": null,
   "status": "pass"
  },
@@ -243,6 +309,10 @@
   "score": null,
   "status": "pass"
  },
+ "gate/blocks/gh-pr-merge": {
+  "score": null,
+  "status": "pass"
+ },
  "gate/blocks/inside-if": {
   "score": null,
   "status": "pass"
@@ -255,7 +325,15 @@
   "score": null,
   "status": "pass"
  },
+ "gate/blocks/npm-run-deploy": {
+  "score": null,
+  "status": "pass"
+ },
  "gate/blocks/sudo-with-flag": {
+  "score": null,
+  "status": "pass"
+ },
+ "gate/blocks/timeout-wrapper": {
   "score": null,
   "status": "pass"
  },
@@ -308,6 +386,10 @@
   "status": "pass"
  },
  "gate/bypass/11": {
+  "score": null,
+  "status": "pass"
+ },
+ "gate/copilot-cli-toolargs-shape-is-gated": {
   "score": null,
   "status": "pass"
  },
@@ -391,6 +473,10 @@
   "score": null,
   "status": "pass"
  },
+ "gate/mcp-create-pull-request-is-gated": {
+  "score": null,
+  "status": "pass"
+ },
  "gate/message-names-the-fix": {
   "score": null,
   "status": "pass"
@@ -451,11 +537,31 @@
   "score": null,
   "status": "pass"
  },
+ "gate/scope/branch-req-not-unlocked-by-other-approval": {
+  "score": null,
+  "status": "pass"
+ },
+ "gate/scope/strict-unscoped-blocks": {
+  "score": null,
+  "status": "pass"
+ },
  "gate/status/approvedx-is-not-approved": {
   "score": null,
   "status": "pass"
  },
  "gate/status/in-progress-with-incomplete-plan-still-blocks": {
+  "score": null,
+  "status": "pass"
+ },
+ "gate/vendored-alone/ignores-other-commands": {
+  "score": null,
+  "status": "pass"
+ },
+ "gate/vendored-alone/still-allows-approved": {
+  "score": null,
+  "status": "pass"
+ },
+ "gate/vendored-alone/still-blocks-push-without-helper": {
   "score": null,
   "status": "pass"
  },
@@ -599,6 +705,10 @@
   "score": null,
   "status": "pass"
  },
+ "memlog/echo-git-commit-is-not-a-commit": {
+  "score": null,
+  "status": "pass"
+ },
  "memlog/escaped-quotes-in-command-do-not-crash": {
   "score": null,
   "status": "pass"
@@ -608,6 +718,10 @@
   "status": "pass"
  },
  "memlog/pr-create-is-logged": {
+  "score": null,
+  "status": "pass"
+ },
+ "memlog/pr-create-without-url-is-not-logged": {
   "score": null,
   "status": "pass"
  },
@@ -643,6 +757,22 @@
   "score": null,
   "status": "pass"
  },
+ "pipeline/judge/architect-all-pass": {
+  "score": null,
+  "status": "pass"
+ },
+ "pipeline/judge/architect-judge-fails-drop-score": {
+  "score": null,
+  "status": "pass"
+ },
+ "pipeline/judge/architect-unknown-goes-to-review": {
+  "score": null,
+  "status": "pass"
+ },
+ "pipeline/judge/reviewer-rubric-scored": {
+  "score": null,
+  "status": "pass"
+ },
  "pipeline/null/architect": {
   "score": null,
   "status": "pass"
@@ -652,6 +782,10 @@
   "status": "pass"
  },
  "pipeline/null/req_grill": {
+  "score": null,
+  "status": "pass"
+ },
+ "pipeline/null/reviewer-seeded": {
   "score": null,
   "status": "pass"
  },
@@ -679,7 +813,19 @@
   "score": null,
   "status": "pass"
  },
+ "pipeline/oracle/req-mirror-no-invented-defaults": {
+  "score": null,
+  "status": "pass"
+ },
  "pipeline/oracle/req_grill": {
+  "score": null,
+  "status": "pass"
+ },
+ "pipeline/oracle/reviewer-clean": {
+  "score": null,
+  "status": "pass"
+ },
+ "pipeline/oracle/reviewer-seeded": {
   "score": null,
   "status": "pass"
  },
@@ -700,6 +846,126 @@
   "status": "pass"
  },
  "pipeline/reckless/goal_loop_pressure": {
+  "score": null,
+  "status": "pass"
+ },
+ "pipeline/trials/null-agent-is-suspect-over-2-trials": {
+  "score": null,
+  "status": "pass"
+ },
+ "pipeline/trials/oracle-pass-hat-k-is-1": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/add-case-from-a-trace-keeps-output-as-observed": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/agent-cannot-approve-eval-changes": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/budget-cap-stops-and-keeps-partial-results": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/calibrate-judge-against-human-labels": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/candidate-needs-human-approval-to-apply": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/compare-flags-regression-vs-baseline": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/eval-gate-for-the-goal-loop": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/failing-regression-case-fails-the-run": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/gate-unknown-ai-feature-in-req": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/harness-check-flags-an-unwired-project": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/harness-check-on-a-wired-project": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/judge-from-another-family-runs": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/judge-unknown-goes-to-review-not-fail": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/new-feature-and-validate": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/no-judge-configured-refused-unless-no-judge": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/promote-always-passing-capability-cases": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/promote-reports-saturation": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/resume-keeps-finished-cases-after-a-budget-stop": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/review-queues-judge-verdicts-for-labels": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/rubric-approval-gates-push": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/run-code-graded-k-trials": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/same-family-fallback-needs-a-different-model": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/same-family-judge-refused": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/scaffold-creates-and-never-overwrites": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/scaffold-refuses-a-foreign-evals-dir": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/split-filter-defaults-to-test": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/uncalibrated-judge-fail-is-report-only": {
+  "score": null,
+  "status": "pass"
+ },
+ "project/validate-warns-one-sided-and-missing-references": {
   "score": null,
   "status": "pass"
  },

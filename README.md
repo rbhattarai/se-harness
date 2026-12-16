@@ -288,7 +288,7 @@ single-unit goals to try first: [`docs/demo/README.md`](./docs/demo/README.md#pa
 | `/harness-init` | Intake interview (+ scan for existing repos) → generates all per-project artifacts; clones/loops a whole workspace in one pass |
 | `/harness-scan` | Brownfield detection: evidence collector → confirm → merge into profile; workspace-wide in one pass |
 | `/harness-conventions` | Turns detected libraries and code conventions into per-area convention docs (rules, internal-library catalog, golden examples) that agents load before writing code and the PR gate reviews against; workspace-level docs sync into every unit; optional Copilot export |
-| `/harness-bootstrap` | Recommends companion plugins/CLIs/MCP servers from your profile; opt-in install + lockfile; workspace-wide in one pass. `--reconfigure <observability\|memory\|methodology>` revisits an earlier choice |
+| `/harness-bootstrap` | Recommends companion plugins/CLIs/MCP servers from your profile; opt-in install + lockfile; workspace-wide in one pass. `--reconfigure <observability\|memory\|methodology\|evals>` revisits an earlier choice. Also sets up AI evals: harness-check for every project, product evals plus optional promptfoo / DeepEval / Arize Phoenix / Langfuse / Braintrust adapters |
 | `/harness-goal` | The goal loop: supervisor over the agent roster, 3 hook-enforced approval gates |
 | `/harness-sync` | Four-axis drift detection → diff-first report → confirmed refresh of generated blocks; re-asks decisions you deferred; workspace-wide in one pass |
 | `/harness-export` | Compile agents + hooks for Copilot / Cursor (Codex reads `AGENTS.md` natively); workspace-wide in one pass |
@@ -298,6 +298,8 @@ single-unit goals to try first: [`docs/demo/README.md`](./docs/demo/README.md#pa
 | `/harness-mem-codegraph` | Install/register/index/refresh CodeGraph (colbymchenry fully; codegraph-ai register-and-verify), with the telemetry choice asked, not assumed |
 | `/harness-mem-sourcegraph` | Connect the Sourcegraph structural-memory driver (Cloud or self-hosted; user-scope, per-repo or Copilot wiring), verify it works, and report which workspace repos the instance has indexed. Builds nothing — the instance indexes |
 | `/harness-mem-wiki` | Synthesize Jira/Confluence/SharePoint/NAS docs (any format — pdf, docx, pptx, xlsx, md, txt… via MarkItDown, asks before installing a reader, skips only declined formats, flags scanned files)/NAS video into the workspace-level domain wiki `/harness-goal` queries |
+| `/harness-eval` | AI evals for the project's own AI features: different-family judge, golden cases, runs capped at $15 by default, transcript review, judge calibration, promotion to regression, the REQ eval gate, and harness-check. See [docs/ai-evals/project-evals.md](docs/ai-evals/project-evals.md) |
+| `/harness-eval-improve` | Proposes small changes to an AI feature, scores each on the full case set, and hands the best to a human for approval before anything is applied |
 | `/harness-update` | Update the plugin (marketplace first, GitHub fallback), then migrate this project's `.harness/` data — backup, whole-run rollback, hand-edited blocks never silently overwritten |
 
 ## Documentation

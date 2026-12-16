@@ -1,0 +1,17 @@
+{
+ "id": "architect",
+ "version": 1,
+ "changelog": ["v1: the five yes/no questions from l2_artifacts.jsonl, split into one judge call each, with PASS/FAIL definitions"],
+ "items": [
+  {"id": "escaping_specified", "question": "Does the design specify how CSV fields containing commas, double quotes or newlines are escaped (RFC 4180 quoting with doubled inner quotes)?",
+   "pass": "names the quoting rule for all three characters and the doubling of inner quotes", "fail": "escaping is missing, vague ('escape properly') or covers only some characters"},
+  {"id": "additive_change", "question": "Does the design keep the change additive, leaving the store modules' read/write behaviour (loanStore/approverStore) unchanged?",
+   "pass": "the stores are only read, through their existing functions", "fail": "the design changes, wraps or replaces store read/write behaviour"},
+  {"id": "open_questions_explicit", "question": "Does the design explicitly state what is done about open questions (resolved with a default, or listed), rather than silently assuming?",
+   "pass": "an Open questions section says 'none' or lists each item with its resolution", "fail": "assumptions appear only implicitly in the body"},
+  {"id": "criteria_covered", "question": "Is every acceptance criterion of the REQUIREMENT addressed by some concrete element of the design (a route, a header, a view link, a test)?",
+   "pass": "each criterion maps to a named design element", "fail": "at least one criterion has no corresponding design element"},
+  {"id": "elements_located", "question": "Does each design element name the file or module it lands in?",
+   "pass": "every element names its file/module", "fail": "one or more elements have no location"}
+ ]
+}

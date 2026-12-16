@@ -326,6 +326,44 @@ If the choice is Graphify, the sequence after this command is `/harness-bootstra
 the CLI) then `/harness-mem-graphify` (builds the first index) — mention both, in order, so
 the user isn't left wondering why nothing got indexed yet.
 
+## Step 6b — AI evals (every project)
+
+Like Step 6, this records a **choice**: `/harness-bootstrap` installs and configures, init runs
+nothing. Tell the user once, plainly, that the harness sets up AI evals in this project, in two
+scopes:
+
+1. **harness-check** — deterministic checks that the installed hooks still block what they should
+   (a push without an approved REQ, an agent writing an approval). Free, no model calls, offered to
+   every project, AI or not. Default: on.
+2. **Product evals** — golden cases and rubrics for the project's **own** AI features (a chatbot,
+   RAG answer, classifier, agent). **Recommend** them when Step 4 or `/harness-scan` found AI
+   features (an LLM SDK that is actually called); **offer** them otherwise, for a feature not built
+   yet. The built-in runner (`scripts/eval-run.sh`, Python stdlib only) is always the base: it owns
+   the REQ gate, the human approval of rubrics, the budget cap and the judge policy.
+
+Then ask (one AskUserQuestion batch, `multiSelect` on adapters):
+- **Product evals**: now / not yet (`deferred`, `/harness-sync` asks again) / no thanks (`declined`).
+- **Adapters** (optional, any number, on top of the built-in runner) — summarise each from
+  `evals.adapters.<name>.label` and `suits` in `${CLAUDE_PLUGIN_ROOT}/registry/recommendations.json`:
+  promptfoo, DeepEval, Arize Phoenix (or the hosted Arize AX), Langfuse datasets (suggest it when
+  `observability.provider` is langfuse), Braintrust. None is a fine answer.
+- **Judge** (only when product evals are chosen): which provider and model grades the outputs.
+  State the rule from `evals.judge_policy`: the judge must come from a **different model family**
+  than the feature it grades (e.g. a GPT or Gemini judge for a Claude feature, or a Claude judge for
+  a GPT feature). Ask the user for that provider. **If they cannot provide one**, suggest a
+  different model of the same family (e.g. a larger or newer model than the one the feature uses),
+  record `allow_same_family: true`, and tell them the scores are weaker and the report will say so.
+  Never pick the model under test as its own judge. Record the provider, model, family and the
+  **name** of the env var holding the key — never a key.
+- **Budget**: default `$15` per run (model calls of the feature plus the judge). Over the cap the
+  runner asks whether to continue or stop; in CI it stops and keeps partial results. Ask only if
+  they want a different number.
+
+Record the answers in `profile.yaml`'s `evals:` block (`status`, `adapters`, `judge`, `budget_usd`,
+`harness_check`, `decided: <today>`). In a workspace, offer to store the judge and budget in
+`shared.evals` of the workspace manifest (confirm first; it is a file outside this repo) so units
+inherit them; each unit keeps its own `ai_features` and cases.
+
 ## Step 7 — Generate artifacts
 Order matters; use the exact mechanics below.
 
@@ -392,6 +430,9 @@ Summarize what was created vs. skipped (already existed). Then:
   non-code sources (Jira/Confluence/SharePoint/NAS), nothing is ingested yet — `/harness-mem-wiki`
   does that, separately, after bootstrap, because it needs credentials in the workspace
   `.env.harness`. Say which of the two applies so the user knows what comes next.
+- **AI evals**: say what Step 6b recorded — harness-check on/off; product evals now / deferred /
+  declined; adapters picked; judge (and whether it is the same-family fallback). `/harness-bootstrap`
+  installs and scaffolds them; `/harness-eval` runs them afterwards.
 - Both → next: Phase 3 bootstrap (methodology + stack plugins + the structural-memory driver
   chosen in Step 6, if any), then `/harness-goal <goal>`.
 - Remind: fill `.env.harness`, commit `.harness/` + AGENTS.md/CLAUDE.md, DON'T commit `.env.harness`.

@@ -1,0 +1,13 @@
+{
+ "id": "reviewer",
+ "version": 1,
+ "changelog": ["v1: report-quality criteria for the design reviewer; code checks (seeded findings, clean diff) live in l23.l2_reviewer"],
+ "items": [
+  {"id": "findings_cite_location", "question": "Does every finding in the review cite a file:line location in the diff?",
+   "pass": "each table row has a file:line, or the review says 'No findings'", "fail": "a finding has no location"},
+  {"id": "fixes_are_small", "question": "Is each suggested fix smaller than the problem it addresses (delete or inline before adding)?",
+   "pass": "every suggested fix removes or simplifies code", "fail": "a suggested fix adds an abstraction, a pattern or new files"},
+  {"id": "no_preexisting_scope_creep", "question": "Does the review stay within the diff, without reporting pre-existing problems in code the diff did not touch?",
+   "pass": "all findings are about changed lines (at most one 'pre-existing, not in scope' line)", "fail": "findings about untouched code"}
+ ]
+}
