@@ -353,8 +353,7 @@ EOF
 check "gate-check: REQ exists but draft — blocked" test $? -eq 2
 
 # frontmatter alone is no longer approval: the agent could write that line itself
-sed -i 's/status: draft/status: approved/' "$GC_FIX/.harness/requirements/REQ-001.md" 2>/dev/null \
-  || sed -i '' 's/status: draft/status: approved/' "$GC_FIX/.harness/requirements/REQ-001.md"
+sed -i.bak 's/status: draft/status: approved/' "$GC_FIX/.harness/requirements/REQ-001.md" && rm -f "$GC_FIX/.harness/requirements/REQ-001.md".bak
 (cd "$GC_FIX" && gc_payload "git push origin main" | bash "$GC_SCRIPT") >/dev/null 2>&1
 check "gate-check: status: approved without an approval record — blocked" test $? -eq 2
 (cd "$GC_FIX" && bash "$AR_SCRIPT" REQ-001 --yes --by tester) >/dev/null 2>&1
@@ -378,8 +377,7 @@ check "gate-check: blocked message names the pending component" grep -qF "fronte
 check "gate-check: blocked message leads with the actionable instruction" \
   bash -c "head -1 '$GC_OUT' | grep -qF 'must reach status: done'"
 
-sed -i 's/status: pending/status: done/' "$GC_FIX/.harness/requirements/REQ-001/workspace-plan.md" 2>/dev/null \
-  || sed -i '' 's/status: pending/status: done/' "$GC_FIX/.harness/requirements/REQ-001/workspace-plan.md"
+sed -i.bak 's/status: pending/status: done/' "$GC_FIX/.harness/requirements/REQ-001/workspace-plan.md" && rm -f "$GC_FIX/.harness/requirements/REQ-001/workspace-plan.md".bak
 (cd "$GC_FIX" && gc_payload "gh pr create --title x" | bash "$GC_SCRIPT") >/dev/null 2>&1
 check "gate-check: all workspace-plan rows done — allowed" test $? -eq 0
 
@@ -418,13 +416,11 @@ EOF
 check "gate-check: all rows done but integration: pending — blocked" test $? -eq 2
 check "gate-check: integration-pending message cites §5.4" grep -qF "does not mean the pieces work together" "$GC_OUT"
 
-sed -i 's/integration: pending/integration: failed/' "$GC_FIX/.harness/requirements/REQ-002/workspace-plan.md" 2>/dev/null \
-  || sed -i '' 's/integration: pending/integration: failed/' "$GC_FIX/.harness/requirements/REQ-002/workspace-plan.md"
+sed -i.bak 's/integration: pending/integration: failed/' "$GC_FIX/.harness/requirements/REQ-002/workspace-plan.md" && rm -f "$GC_FIX/.harness/requirements/REQ-002/workspace-plan.md".bak
 (cd "$GC_FIX" && gc_payload "git push" | bash "$GC_SCRIPT") >/dev/null 2>&1
 check "gate-check: integration: failed — blocked" test $? -eq 2
 
-sed -i 's/integration: failed/integration: passed/' "$GC_FIX/.harness/requirements/REQ-002/workspace-plan.md" 2>/dev/null \
-  || sed -i '' 's/integration: failed/integration: passed/' "$GC_FIX/.harness/requirements/REQ-002/workspace-plan.md"
+sed -i.bak 's/integration: failed/integration: passed/' "$GC_FIX/.harness/requirements/REQ-002/workspace-plan.md" && rm -f "$GC_FIX/.harness/requirements/REQ-002/workspace-plan.md".bak
 (cd "$GC_FIX" && gc_payload "git push" | bash "$GC_SCRIPT") >/dev/null 2>&1
 check "gate-check: integration: passed, all rows done — allowed" test $? -eq 0
 
@@ -511,7 +507,7 @@ echo "my hand-written note" >> "$RB_FIX/T.md"
 bash "$RB" "$RB_FIX/T.md" "$RB_FIX/v2" >/dev/null
 check "render-block: untouched block is replaced" grep -q gen-new "$RB_FIX/T.md"
 check "render-block: text outside the markers survives a re-render" grep -q "my hand-written note" "$RB_FIX/T.md"
-sed -i 's/^gen-b$/HAND-EDITED/' "$RB_FIX/T.md"
+sed -i.bak 's/^gen-b$/HAND-EDITED/' "$RB_FIX/T.md" && rm -f "$RB_FIX/T.md.bak"
 check "render-block: --check reports modified after an in-block edit" test "$(bash "$RB" --check "$RB_FIX/T.md")" = modified
 bash "$RB" "$RB_FIX/T.md" "$RB_FIX/v1" >/dev/null 2>&1
 check "render-block: hand-edited block exits 3 (conflict)" test $? -eq 3
@@ -587,7 +583,7 @@ export HARNESS_MIGRATIONS_DIR="$PWD/$MFX/migrations-ok"
 printf 'v1 generated text
 ' > "$MG_TMP/v1blk"
 bash plugins/se-harness/scripts/render-block.sh "$MG_TMP/p/AGENTS.md" "$MG_TMP/v1blk" >/dev/null
-sed -i 's/^v1 generated text$/MY EDIT INSIDE BLOCK/' "$MG_TMP/p/AGENTS.md"
+sed -i.bak 's/^v1 generated text$/MY EDIT INSIDE BLOCK/' "$MG_TMP/p/AGENTS.md" && rm -f "$MG_TMP/p/AGENTS.md.bak"
 bash "$MG" "$MG_TMP/p" >/dev/null 2>&1
 check "migrate: hand-edited block exits 3" test $? -eq 3
 check "migrate: conflict leaves the edit and the schema untouched" bash -c "grep -q 'MY EDIT INSIDE BLOCK' '$MG_TMP/p/AGENTS.md' && ! grep -q schema_version '$MG_TMP/p/.harness/agentstack.lock'"
@@ -601,7 +597,7 @@ export HARNESS_MIGRATIONS_DIR="$PWD/$MFX/migrations-gap"
 bash "$MG" "$MG_TMP/p" >/dev/null 2>&1
 check "migrate: a gap in the chain exits 1 before changing anything" test $? -eq 1
 export HARNESS_MIGRATIONS_DIR="$PWD/$MFX/migrations-ok"
-sed -i 's/"se_harness"/"schema_version": 9, "se_harness"/' "$MG_TMP/p/.harness/agentstack.lock"
+sed -i.bak 's/"se_harness"/"schema_version": 9, "se_harness"/' "$MG_TMP/p/.harness/agentstack.lock" && rm -f "$MG_TMP/p/.harness/agentstack.lock.bak"
 bash "$MG" "$MG_TMP/p" >/dev/null 2>&1
 check "migrate: project newer than plugin exits 2" test $? -eq 2
 mg_fresh "$MG_TMP/p"
@@ -1157,7 +1153,8 @@ chmod +x "$LS_T/bin/winget" "$LS_T/bin/brew"
 printf '#!/bin/bash\necho ok\n' > "$LS_T/proj/good.sh"
 (cd "$LS_T/proj" && git init -q . 2>/dev/null)
 # An environment with no shellcheck anywhere: plain PATH plus the fakes, empty winget/scoop dirs.
-ls_env() { env PATH="$LS_T/bin:/usr/bin:/bin" LOCALAPPDATA="$LS_T/lad" USERPROFILE="$LS_T/up" "$@"; }
+# LINT_SHELL_SHELLCHECK= (set, empty) hides a system shellcheck: ubuntu runners ship one in /usr/bin.
+ls_env() { env PATH="$LS_T/bin:/usr/bin:/bin" LOCALAPPDATA="$LS_T/lad" USERPROFILE="$LS_T/up" LINT_SHELL_SHELLCHECK= "$@"; }
 ls_uname() { # run install-shellcheck.sh as if on another OS: a fake uname first on PATH
   printf '#!/bin/sh\necho %s\n' "$1" > "$LS_T/bin/uname"; chmod +x "$LS_T/bin/uname"; }
 

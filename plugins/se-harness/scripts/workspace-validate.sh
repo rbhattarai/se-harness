@@ -119,13 +119,15 @@ COMPONENTS=$(awk '
   END { if (id != "") printf "%s|%s|%s|%s\n", id, kind, btype, bpath }
 ' "$MANIFEST")
 
-declare -A SEEN_IDS=()
+# Seen ids as a newline-delimited string, not `declare -A`: macOS ships bash 3.2 (no assoc arrays).
+SEEN_IDS=$'\n'
+seen_id() { case "$SEEN_IDS" in *$'\n'"$1"$'\n'*) return 0 ;; esac; return 1; }
 while IFS='|' read -r cid _ckind ctype cpath; do
   [ -n "$cid" ] || continue
-  if [ -n "${SEEN_IDS[$cid]:-}" ]; then
+  if seen_id "$cid"; then
     fail "duplicate component id '$cid'"
   fi
-  SEEN_IDS[$cid]=1
+  SEEN_IDS+="$cid"$'\n'
   case "$ctype" in
     repo|monorepo-package|module) ;;
     *) fail "component '$cid': boundary.type '$ctype' is not one of repo|monorepo-package|module" ;;
@@ -153,10 +155,10 @@ RELATIONSHIPS=$(awk '
 
 while IFS='|' read -r rfrom rto rtype revidence; do
   [ -n "$rfrom" ] || continue
-  if [ -z "${SEEN_IDS[$rfrom]:-}" ]; then
+  if ! seen_id "$rfrom"; then
     fail "relationship from:'$rfrom' is not a declared component id"
   fi
-  if [ -z "${SEEN_IDS[$rto]:-}" ]; then
+  if ! seen_id "$rto"; then
     fail "relationship to:'$rto' is not a declared component id"
   fi
   case "$rtype" in

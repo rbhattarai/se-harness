@@ -12,6 +12,7 @@
 # Files: every tracked and untracked-but-not-ignored *.sh (git ls-files). Outside a git repo:
 # find, skipping .git and node_modules.
 #
+# Env: LINT_SHELL_SHELLCHECK=<path> uses that binary; set but empty = treat shellcheck as missing.
 # Exit: 0 clean (or fallback found no syntax errors) | 1 findings / syntax errors |
 #       127 shellcheck missing with --strict
 # When the fallback runs, a NOTICE goes to stderr and, if .harness/ exists, the fact is written
@@ -37,6 +38,12 @@ done
 
 find_shellcheck() {
   local c
+  # LINT_SHELL_SHELLCHECK, when set, is the only candidate: a path for a non-standard install, or
+  # empty to act as if shellcheck were absent (the tests use that on runners that ship it).
+  if [ -n "${LINT_SHELL_SHELLCHECK+set}" ]; then
+    [ -n "$LINT_SHELL_SHELLCHECK" ] && [ -x "$LINT_SHELL_SHELLCHECK" ] && printf '%s' "$LINT_SHELL_SHELLCHECK"
+    return 0
+  fi
   c=$(command -v shellcheck 2>/dev/null || true)
   if [ -z "$c" ] && [ -n "${LOCALAPPDATA:-}" ]; then
     # winget installs here; its PATH change only reaches shells started afterwards.
