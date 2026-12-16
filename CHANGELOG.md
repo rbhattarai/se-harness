@@ -7,6 +7,8 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-16
+
 ### Added
 - **Human-only requirement approval**: `approve-requirement.sh <REQ-ID>` (run by a person, not the agent) records a
   fingerprint of the REQ's approved sections in `.harness/approvals/`. Gates check the record, so an edited
@@ -58,7 +60,13 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
   call on Windows); workspace plans are read in one awk pass.
 - Copilot `hooks.json` is generated from `templates/copilot-hooks.json` and no longer maintained by hand.
 
+### Fixed
+- macOS (bash 3.2, BSD userland): `workspace-validate.sh` no longer uses `declare -A`; the test suite's `sed -i`
+  calls are portable.
+
 ### Upgrade notes
+- Shell lint: existing projects with `*.sh` files get the shellcheck row from `/harness-sync` (axis G) or
+  `/harness-bootstrap`.
 - Existing projects have no `evals:` block in `profile.yaml`; `/harness-sync` treats that as `unset` and offers AI
   evals once. Run `/harness-bootstrap --reconfigure evals` to set them up directly.
 - REQs already `approved` before this version have no approval record: run
