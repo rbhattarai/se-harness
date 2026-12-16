@@ -30,7 +30,8 @@ works well (reset its state between takes, see Part 2 § Demo hygiene).
 3. **Goal (~20s):** `/harness-goal "Add CSV export to the reports page"` — show the grill
    question(s) and the written `.harness/requirements/REQ-001.md`.
 4. **The money shot (~10s):** the gate hook **blocking** the PR/push with its message,
-   then flipping `status: approved` in the REQ file, then the action going through.
+   then running `approve-requirement.sh REQ-001` in a terminal, then the action going through.
+   (Recordings made before v1.5 show the old frontmatter flip — re-record this beat.)
    This is the frame people share — don't cut it short.
 
 ## Recording tips
@@ -185,7 +186,7 @@ What to watch for:
    an impact map from `workspace.yaml` — this goal touches both units, so the count is 2.
 2. **Workspace plan, same gate.** Because the impact spans 2+ units, `/harness-goal` also
    renders `.harness/requirements/REQ-001/workspace-plan.md` (one row per unit) **alongside**
-   `REQ-001.md`, not a second gate — ⛔ **gate 1** blocks until you flip `status: approved`,
+   `REQ-001.md`, not a second gate — ⛔ **gate 1** blocks until you run `approve-requirement.sh REQ-001`,
    which approves both at once.
 3. **Contract impact:** the change adds `rejectionReason` to the loan record →
    contract-check flags `loan-webapp` as an impacted consumer; the loop links a consumer

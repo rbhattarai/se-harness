@@ -85,3 +85,10 @@ observability:              # agent-session tracing (Langfuse / OpenTelemetry-st
                              # Inherited from workspace.yaml's shared.observability when a workspace
                              # manifest exists. Set/changed by /harness-bootstrap [--reconfigure
                              # observability]; surfaced and re-asked (if deferred) by /harness-sync.
+
+gate:                       # HITL gate enforcement (gate-check.sh). Approval itself is always a human
+                             # record: .harness/approvals/REQ-NNN.approval, written by approve-requirement.sh.
+  scope: strict             # strict   a push/PR/deploy must map to a REQ (branch name, commit message)
+                             #          and only that REQ's approval unlocks it - new projects
+                             # lenient  when nothing maps, any approved REQ unlocks it (the behaviour of
+                             #          projects made before this field existed; absent = lenient)

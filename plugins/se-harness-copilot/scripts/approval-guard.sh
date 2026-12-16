@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# approval-guard.sh — PreToolUse hook on Bash and on file edits (Edit|Write|MultiEdit|NotebookEdit).
+# Keeps HITL gate 1 human: the agent may draft and refine a requirement, but approving it is the
+# human's act (approve-requirement.sh, run in their own terminal). Blocks the agent from:
+#   - running approve-requirement.sh (except its read-only `status` subcommand)
+#   - writing anything under .harness/approvals/ (edit tools, or shell writes/moves/deletes)
+#   - setting `status: approved` in a REQ that isn't already approved (edit tools or sed/perl/...)
+# A seatbelt, not a sandbox (see irreversible-cmd.sh): it stops an agent from skipping the human
+# by accident or by eagerness; native permission rules (templates/claude-settings.json) back it up.
+# Exit 2 = block; 0 = allow. No .harness/ → no-op.
+
+set -u
+[ -d .harness ] || exit 0
+HERE="$(dirname "${BASH_SOURCE[0]}")"
+# shellcheck source=hook-input.sh
+. "$HERE/hook-input.sh" 2>/dev/null || exit 0
+# shellcheck source=req-approval.sh
+. "$HERE/req-approval.sh" 2>/dev/null || exit 0
+
+hook_read_input
+# Zero-fork early allow: nothing in the payload mentions approvals, requirements or REQ ids.
+case "$HOOK_INPUT" in *approv*|*.harness*|*REQ-*|*requirements*) ;; *) exit 0 ;; esac
+TOOL=""; CMD=""; FILES=""; NEW=""
+hook_parse TOOL=tool_name,toolName CMD=command 'FILES*=file_path,path,filePath,notebook_path' \
+           'NEW*=content,new_string,file_text,new_str,newString,new_source'
+
+APPROVE_CMD="bash $(cd "$HERE" && pwd)/approve-requirement.sh"
+block() {
+  hook_log approval-guard block "$1" "${2:-}"
+  echo "BLOCKED by se-harness: only a human can approve a requirement ($1)." >&2
+  echo "Show the user the REQ and ask them to run, in their own terminal: $APPROVE_CMD <REQ-ID>" >&2
+  exit 2
+}
+
+sets_approved() { printf '%s\n' "$1" | sed 's/\\n/\n/g' | grep -qiE '^[[:space:]]*status:[[:space:]]*"?approved"?([[:space:]]|#|$)'; }
+
+# --- file edits ------------------------------------------------------------------------------------
+case "$(printf '%s' "$TOOL" | tr '[:upper:]' '[:lower:]')" in bash|shell|powershell|run_in_terminal) FILES="" ;; esac
+if [ -n "$FILES" ]; then
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    p="${p//\\//}"
+    case "$p" in
+      */.harness/approvals/*|.harness/approvals/*) block "edit to $p" "$p" ;;
+      */.harness/requirements/REQ-*.md|.harness/requirements/REQ-*.md)
+        case "${p##*/requirements/}" in */*) continue ;; esac     # REQ-NNN/ sub-files are not the REQ
+        if sets_approved "$NEW"; then
+          rel=".harness/requirements/${p##*/requirements/}"
+          case "$(req_status "$rel")" in approved|in-progress) ;; *) block "status: approved written into $rel" "$p" ;; esac
+        fi ;;
+    esac
+  done <<< "$FILES"
+  exit 0
+fi
+
+# --- shell commands --------------------------------------------------------------------------------
+[ -n "$CMD" ] || exit 0
+if printf '%s' "$CMD" | grep -q 'approve-requirement'; then
+  printf '%s' "$CMD" | grep -qE 'approve-requirement(\.sh)?["'\'']?[[:space:]]+status([[:space:]]|$|[;&|])' \
+    || block "agent ran approve-requirement" "$CMD"
+fi
+# Portable word boundaries (BSD grep has no \b): a writer program, a redirect, or an in-place edit.
+WRITES='(>|(^|[^[:alnum:]_.-])(tee|rm|mv|cp|touch|mkdir|ln|install|dd|perl|python[0-9.]*|node|ruby|truncate)([^[:alnum:]_.-]|$)|sed[[:space:]]+(-[a-zA-Z]*i|--in-place)|git[[:space:]]+(rm|mv|checkout|restore|reset|stash))'
+if printf '%s' "$CMD" | grep -q '\.harness/approvals'; then
+  printf '%s' "$CMD" | grep -qE "$WRITES" && block "shell write to .harness/approvals" "$CMD"
+fi
+if printf '%s' "$CMD" | grep -qE 'REQ-[0-9]+|requirements/' && printf '%s' "$CMD" | grep -qiE 'status:[[:space:]]*"?approved'; then
+  printf '%s' "$CMD" | grep -qE "$WRITES" && block "shell edit setting status: approved" "$CMD"
+fi
+exit 0

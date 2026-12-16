@@ -92,7 +92,7 @@ ext_of() { local b; b=$(basename "$1"); case "$b" in *.*) printf '%s' "${b##*.}"
 
 is_junk() { # basename → 0 if housekeeping junk
   case "$1" in
-    '~$'*|.~lock.*|Thumbs.db|.DS_Store|desktop.ini|*.tmp|'~'*.tmp) return 0 ;;
+    '~$'*|.~lock.*|Thumbs.db|.DS_Store|desktop.ini|*.tmp) return 0 ;;
   esac
   return 1
 }

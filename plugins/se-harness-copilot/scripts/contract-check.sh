@@ -24,19 +24,40 @@ BASE=""
 if [ $# -ge 1 ]; then
   [ "$1" != "--" ] && BASE="$1"
 else
-  INPUT=$(cat 2>/dev/null || true)
-  if printf '%s' "$INPUT" | grep -q '"command"'; then
-    CMD=$(printf '%s' "$INPUT" \
+  HERE="$(dirname "${BASH_SOURCE[0]}")"
+  TOOL=""; CMD=""
+  if [ -f "$HERE/hook-input.sh" ]; then
+    # shellcheck source=hook-input.sh
+    . "$HERE/hook-input.sh"
+    hook_read_input
+    if [ -f "$HERE/irreversible-cmd.sh" ]; then
+      . "$HERE/irreversible-cmd.sh"
+      irr_maybe "$HOOK_INPUT" || exit 0     # zero-fork early allow for the common case
+    fi
+    hook_parse TOOL=tool_name,toolName CMD=command
+  else    # vendored without the helper: plain-JSON extraction only
+    INPUT=$(cat 2>/dev/null || true)
+    CMD=$(printf '%s' "$INPUT" | sed -E 's/\\"/"/g' \
       | grep -oE '"command"[[:space:]]*:[[:space:]]*"(\\.|[^"\\])*"' | head -1 \
       | sed -E 's/^"command"[[:space:]]*:[[:space:]]*"//; s/"$//; s/\\"/"/g; s/\\\\/\\/g')
-    # shellcheck source=irreversible-cmd.sh
-    if [ -f "$(dirname "${BASH_SOURCE[0]}")/irreversible-cmd.sh" ]; then
-      . "$(dirname "${BASH_SOURCE[0]}")/irreversible-cmd.sh"
-    else    # vendored without the helper: original substring match, never fail open
-      is_irreversible() { IRR_KIND=push; printf '%s' "$1" | grep -qE '(git push|gh pr create)'; }
-    fi
-    is_irreversible "$CMD" && [ "$IRR_KIND" != deploy ] || exit 0
   fi
+  # shellcheck source=irreversible-cmd.sh
+  if [ -f "$HERE/irreversible-cmd.sh" ]; then
+    . "$HERE/irreversible-cmd.sh"
+  else    # vendored without the helper: original substring match, never fail open
+    is_irreversible() { IRR_KIND="push"; printf '%s' "$1" | grep -qE '(git push|gh pr create)'; }
+    is_irreversible_tool() { IRR_KIND="pr"; printf '%s' "$1" | grep -qiE 'create_pull_request|push_files'; }
+  fi
+  # Only a push or a new PR can carry a contract change to its consumers. Every other tool call
+  # (Copilot fires preToolUse for ALL tools, not just shell) is none of this hook's business.
+  if [ -n "$CMD" ]; then
+    is_irreversible "$CMD" || exit 0
+  elif [ -n "$TOOL" ]; then
+    is_irreversible_tool "$TOOL" || exit 0
+  else
+    exit 0
+  fi
+  case "$IRR_KIND" in push|pr) ;; *) exit 0 ;; esac
 fi
 
 git rev-parse --is-inside-work-tree >/dev/null 2>&1 || exit 0
@@ -78,5 +99,8 @@ $(awk '
 ' "$MANIFEST")
 EOF
 
-[ "$IMPACT" -eq 1 ] && exit 2
+if [ "$IMPACT" -eq 1 ]; then
+  declare -F hook_log >/dev/null && hook_log contract-check block "contract changed" "${CMD:-${TOOL:-standalone}}"
+  exit 2
+fi
 exit 0

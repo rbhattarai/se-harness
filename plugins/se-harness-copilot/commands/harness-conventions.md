@@ -82,7 +82,7 @@ Writing them is only useful because the rest of the harness reads them. Everywhe
 5. **Code sampling per area**: pick 5-10 representative files per area (prefer recently
    modified, well-tested ones) and read them for implicit conventions: layering, error handling,
    naming, state management, test structure, fixture/page-object patterns, DB migration style.
-   If the structural driver (Graphify etc.) is available, use it to pick representative files;
+   If structural memory is ready (`structural-memory` skill, `status`), use its `query` to pick representative files;
    it is optional.
 
 ## Step 2 — Decide the areas

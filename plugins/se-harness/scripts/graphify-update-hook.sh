@@ -15,14 +15,17 @@
 
 set -u
 
-INPUT=$(cat)
-CMD=$(printf '%s' "$INPUT" \
-  | grep -oE '"command"[[:space:]]*:[[:space:]]*"(\\.|[^"\\])*"' | head -1 \
-  | sed -E 's/^"command"[[:space:]]*:[[:space:]]*"//; s/"$//; s/\\"/"/g; s/\\\\/\\/g')
-case "$CMD" in
-  *"git commit"*) ;;
-  *) exit 0 ;;
-esac
+HERE="$(dirname "${BASH_SOURCE[0]}")"
+# shellcheck source=hook-input.sh
+. "$HERE/hook-input.sh" 2>/dev/null || exit 0
+# shellcheck source=irreversible-cmd.sh
+. "$HERE/irreversible-cmd.sh" 2>/dev/null || exit 0
+hook_read_input
+case "$HOOK_INPUT" in *commit*) ;; *) exit 0 ;; esac    # zero-fork early exit
+CMD=""
+hook_parse CMD=command
+# A real `git commit` (shell-aware: `echo "git commit"` is not one).
+cmd_git_subcommands "$CMD" | grep -qx commit || exit 0
 
 # Only for a unit that actually bootstrapped and actually chose Graphify.
 [ -f ".harness/profile.yaml" ] || exit 0

@@ -47,19 +47,13 @@ bash ${CLAUDE_PLUGIN_ROOT}/scripts/scan-evidence.sh ${ARGUMENTS:-.}
 **Workspace-root** (from Step 0a): the evidence is already collected — `workspace-scan-
 evidence.sh` called `scan-evidence.sh` once per ready unit for you; don't re-run it.
 
-Either way, check `profile.yaml`'s `memory.structural_driver` (phase 4) first — if a specific
-driver was chosen at init, look for *that one* specifically rather than probing generically
-(per unit, at the workspace root). If it's still unset, fall back to checking for any
-available code-graph MCP server or the Graphify skill (CodeGraph / codebase-memory-mcp /
-Graphify) as before. A driver that is chosen but not connected or not indexed gets pointed at its
-command (`/harness-mem-codebase-memory`, `/harness-mem-codegraph`), never fixed from here. Either way, if found, index and pull its architecture summary (Graphify:
-`graphify-out/GRAPH_REPORT.md` or `graphify query`) — richer structure, but the scan MUST
-work without it. If the driver is Graphify and `graphify-out/` is missing or looks stale next
-to recent commits, say so and point at `/harness-mem-graphify` to build/refresh it — don't run
-`graphify` commands yourself here, this command only ever reads what already exists. If the driver
-is Sourcegraph and its tools are connected, a read-only `list_repos` call confirms this repo is on the
-instance and `keyword_search` can corroborate cross-repo usage of an internal library; if it isn't
-connected, say so (`/harness-mem-sourcegraph verify`) and continue without it.
+Either way, use the `structural-memory` skill (per unit, at the workspace root): **`status`** for the
+driver `profile.yaml`'s `memory.structural_driver` names (phase 4) — if it's still unset, probe for
+any available code-graph MCP server or Graphify output instead of a specific one. **ready** → use
+**`query`** for an architecture summary and, on Sourcegraph, to corroborate cross-repo usage of an
+internal library — richer structure, but the scan MUST work without it. Anything else → say which
+state it is in and name its **`refresh`** command; this command only ever reads what already exists,
+it never builds, indexes or connects a driver itself.
 
 ## Step 2 — Detect (stack-detector skill)
 Reason over the evidence per the **stack-detector** skill: usage beats listing; version-aware;

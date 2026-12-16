@@ -23,7 +23,9 @@ interview), builds a memory of your code and domain, staffs it with 12 specializ
 agents, and runs each goal through
 requirement → stories → implementation → tests → PR → deploy — pausing at **three
 human-approval gates that are enforced by hooks, not prompts**. The agent literally cannot
-open the PR, push, or deploy until *you* flip `status: approved`.
+open the PR, push, or deploy until *you* approve the requirement — by running
+`approve-requirement.sh` yourself, which records a fingerprint of what you approved. The agent can't
+write that record, and changing an approved requirement afterwards re-locks the gate.
 
 The same goal loop scales from a single repo up to a whole product: single repo, mono-repo,
 modulith, multi-repo, and hybrid topologies all go through `/harness-goal` the same way. For
@@ -150,7 +152,8 @@ detected. Then `/harness-bootstrap` for opt-in companion tooling, and your first
 ```
 
 It writes `.harness/requirements/REQ-001.md` and the gate hook blocks PR/push/deploy until
-**you** flip `status: approved`.
+**you** approve it: `bash <plugin>/scripts/approve-requirement.sh REQ-001` in your own terminal
+(the agent prints the exact path; it is blocked from running it itself).
 
 **Multi-repo product** — either clone all repos side-by-side yourself and add a
 `workspace.yaml` (from [`templates/workspace.yaml`](./plugins/se-harness/templates/workspace.yaml): units,
@@ -261,7 +264,7 @@ Commands, in order, and what actually happens at each one:
      reject only?); the deep-dive step builds an impact map from `workspace.yaml` — this touches
      both units, so the count is 2.
    - ⛔ **Gate 1**: writes `REQ-001.md` **and** `REQ-001/workspace-plan.md` (one row per unit) in
-     the same stop — blocked until you flip `status: approved`, which approves both at once.
+     the same stop — blocked until you run `approve-requirement.sh REQ-001`, which approves both at once.
    - **`workspace-orchestrator`** works the plan directly: implements the `lending-webapp` row,
      crosses into `loan-webapp` for its row (trivial here — already checked out side by side),
      isolated worktrees and unit/integration tests either way.

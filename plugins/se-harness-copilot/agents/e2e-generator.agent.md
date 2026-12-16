@@ -19,4 +19,6 @@ You turn `e2e-plan.md` into running Playwright specs.
 5. Run the specs. Deterministic-green before handoff: no arbitrary waits (use web-first
    assertions/auto-waiting). Anything still flaky goes to the e2e-healer with your diagnosis.
 
+<!-- se-harness:fragment load-conventions -->
 - **Load the conventions first**: before writing or reviewing code, read the convention docs listed in AGENTS.md (org section → Convention docs) whose `applies_to` matches the files you touch — rules, library catalog, golden examples. MUST rules are enforced at the PR gate; if a doc is `draft` or `stale`, say so in your handoff. No matching doc: follow the nearest existing code and flag the gap.
+<!-- /se-harness:fragment -->

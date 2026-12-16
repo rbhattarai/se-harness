@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -141,7 +142,12 @@ def main() -> int:
     ap.add_argument("--update-baseline", action="store_true")
     ap.add_argument("-v", "--verbose", action="store_true")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--skip-missing-fixtures", action="store_true",
+                    help="layer 1: report cases whose fixture snapshot isn't built as skip instead of "
+                         "aborting (CI, where the private fixture source repos aren't checked out)")
     args = ap.parse_args()
+    if args.skip_missing_fixtures:
+        os.environ["EVAL_SKIP_MISSING_FIXTURES"] = "1"
 
     if args.command == "fixtures":
         sys.argv = [sys.argv[0]] + (["--force"] if args.force else [])

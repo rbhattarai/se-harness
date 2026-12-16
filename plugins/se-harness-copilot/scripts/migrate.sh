@@ -47,7 +47,9 @@ set_schema() {
   if grep -q '"schema_version"' "$LOCK"; then
     sed -E -i.bak "s/(\"schema_version\"[[:space:]]*:[[:space:]]*)[0-9]+/\1$1/" "$LOCK"
   else
-    sed -i.bak "0,/{/s/{/{ \"schema_version\": $1,/" "$LOCK"
+    # First `{` only. (GNU sed's `0,/re/` range does this too, but BSD/macOS sed has no `0,` address.)
+    awk -v v="$1" '!done && /\{/ { sub(/\{/, "{ \"schema_version\": " v ","); done = 1 } { print }' "$LOCK" > "$LOCK.bak" \
+      && cat "$LOCK.bak" > "$LOCK"
   fi
   rm -f "$LOCK.bak"
 }

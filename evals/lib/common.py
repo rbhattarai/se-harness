@@ -138,6 +138,10 @@ def cache_path(name: str) -> Path:
     return CACHE_DIR / name
 
 
+class FixtureUnavailable(Exception):
+    """A fixture snapshot isn't built and --skip-missing-fixtures is on: the case is skipped."""
+
+
 def build_fixture(name: str, dest: Path, init_git: bool = True) -> Path:
     """Materialize fixture `name` into `dest`: cached source snapshot + optional overlay.
 
@@ -150,6 +154,8 @@ def build_fixture(name: str, dest: Path, init_git: bool = True) -> Path:
         snap, _, overlay = name.partition("+")
         src = cache_path(snap)
         if not src.is_dir():
+            if os.environ.get("EVAL_SKIP_MISSING_FIXTURES") == "1":
+                raise FixtureUnavailable(snap)
             sys.exit(f"ERROR: fixture snapshot '{snap}' not built. Run: bash evals/run-evals.sh fixtures")
         shutil.copytree(src, dest, dirs_exist_ok=True)
         if overlay:

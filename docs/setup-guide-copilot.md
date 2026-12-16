@@ -341,7 +341,8 @@ cp ../se-harness/plugins/se-harness/scripts/{copilot-hook-adapter.sh,gate-check.
 mkdir -p .github/hooks
 cp ../se-harness/plugins/se-harness/templates/copilot-hooks.json .github/hooks/se-harness.json
 ```
-What you get: `preToolUse` — HITL gate (denies PR/push/deploy while no REQ is `approved`) and
+What you get: `preToolUse` — HITL gate (denies PR/push/deploy unless the work's REQ carries a human
+approval record), approval guard (denies the agent approving a REQ itself) and
 contract-check (denies push when a provided contract changed, listing consumers);
 `postToolUse` — org-rules feedback on edits and automatic commit/PR logging to the daily memory.
 
@@ -378,8 +379,8 @@ someone deleted `.github/hooks/`:
 1. **HITL gates** — hook layer: 4.7's `preToolUse` gate denies PR/push/deploy without an
    approved REQ. Human layer: branch protection on every repo — require PR review (CODEOWNERS
    for sensitive paths like `database-config` and `config`), require status checks green, no
-   direct pushes to main; PR template requires linking the `status: approved`
-   `.harness/requirements/REQ-*.md`.
+   direct pushes to main; PR template requires linking the approved
+   `.harness/requirements/REQ-*.md` (and its `.harness/approvals/REQ-*.approval` record).
 2. **Org-rules validation** — hook layer: `postToolUse` feedback on every agent edit. CI
    layer: an Actions job grepping the diff against `.harness/org-rules.txt` (same logic as
    `org-validate.sh`), so human-authored PRs are checked too.
@@ -403,8 +404,9 @@ For a new feature/fix in, say, `backend-core`:
 1. In VS Code (backend-core), Copilot Chat agent mode → run the `/harness-goal` prompt file
    with your goal. It will grill you (answer honestly, including what's out of scope), read
    memory, then create `.harness/requirements/REQ-NNN.md` via `new-requirement.sh`.
-2. **You** review the REQ and flip `status: approved` — that is gate 1, and the PR template
-   asks for this file.
+2. **You** review the REQ and approve it in your own terminal —
+   `bash tools/harness/approve-requirement.sh REQ-NNN` — that is gate 1 (the agent is denied from
+   running it), and the PR template asks for this file.
 3. Continue: story/test cases to Jira (Atlassian MCP), design, implementation (worktrees via
    `worktree-task.sh` if parallel tasks), tests. Cross-repo impact: run
    `bash ../se-harness/plugins/se-harness/scripts/contract-check.sh --` before pushing —
@@ -493,8 +495,8 @@ copilot            # start a CLI session in the repo
    ```
    copilot harness-goal "Add CSV export to the reports page"
    ```
-   It grills, writes `.harness/requirements/REQ-001.md`, waits for **you** to flip
-   `status: approved`, then walks story → implement → test → PR with the gates enforced.
+   It grills, writes `.harness/requirements/REQ-001.md`, waits for **you** to run
+   `approve-requirement.sh REQ-001`, then walks story → implement → test → PR with the gates enforced.
 
 That's the whole difference: single-repo = Part 1 + this section; multi-repo = Parts 2–8.
 

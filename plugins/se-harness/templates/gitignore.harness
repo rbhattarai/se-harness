@@ -7,3 +7,7 @@
 .temp/
 # Per-task agent worktrees (worktree-task.sh)
 .worktrees/
+# Hook decision log (gate/guard/contract/org-rule decisions, JSONL, rotated at 1 MB) - local audit trail
+.harness/logs/
+# Which goal-loop run is active in THIS checkout (the run logs themselves are committed)
+.harness/runs/ACTIVE

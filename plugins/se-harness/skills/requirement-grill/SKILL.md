@@ -33,4 +33,4 @@ reasonable engineers reading it must build the same thing.
 ## Output
 Fill the REQ file (created by `scripts/new-requirement.sh`) — refined requirement, acceptance
 criteria checklist, out-of-scope list, impact notes, open questions. Status stays `draft`;
-only the human flips it to `approved`.
+only the human approves it, by running `approve-requirement.sh` (you can't — approval-guard.sh blocks it).

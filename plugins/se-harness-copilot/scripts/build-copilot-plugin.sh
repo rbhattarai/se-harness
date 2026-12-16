@@ -45,41 +45,9 @@ cat > "$OUT/plugin.json" <<'EOF'
 EOF
 
 # --- hooks.json: Copilot version-1 schema, plugin-root-relative script paths ---
-cat > "$OUT/hooks.json" <<'EOF'
-{
-  "version": 1,
-  "hooks": {
-    "preToolUse": [
-      {
-        "type": "command",
-        "bash": "bash ./scripts/copilot-hook-adapter.sh pre ./scripts/gate-check.sh",
-        "powershell": "bash ./scripts/copilot-hook-adapter.sh pre ./scripts/gate-check.sh",
-        "timeoutSec": 15
-      },
-      {
-        "type": "command",
-        "bash": "bash ./scripts/copilot-hook-adapter.sh pre ./scripts/contract-check.sh",
-        "powershell": "bash ./scripts/copilot-hook-adapter.sh pre ./scripts/contract-check.sh",
-        "timeoutSec": 15
-      }
-    ],
-    "postToolUse": [
-      {
-        "type": "command",
-        "bash": "bash ./scripts/copilot-hook-adapter.sh post ./scripts/org-validate.sh",
-        "powershell": "bash ./scripts/copilot-hook-adapter.sh post ./scripts/org-validate.sh",
-        "timeoutSec": 10
-      },
-      {
-        "type": "command",
-        "bash": "bash ./scripts/copilot-hook-adapter.sh post ./scripts/memory-log-commit.sh",
-        "powershell": "bash ./scripts/copilot-hook-adapter.sh post ./scripts/memory-log-commit.sh",
-        "timeoutSec": 10
-      }
-    ]
-  }
-}
-EOF
+# Derived from templates/copilot-hooks.json (the repo-level variant, tools/harness/ paths) so the
+# bundled and repo-level hook sets can never drift: one list of hooks, two path prefixes.
+sed 's|tools/harness/|./scripts/|g' "$SRC/templates/copilot-hooks.json" > "$OUT/hooks.json"
 
 # --- agents: *.md -> NAME.agent.md, tools -> body guidance ---
 COUNT_A=0

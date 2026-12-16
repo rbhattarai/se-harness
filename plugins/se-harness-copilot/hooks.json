@@ -4,6 +4,12 @@
     "preToolUse": [
       {
         "type": "command",
+        "bash": "bash ./scripts/copilot-hook-adapter.sh pre ./scripts/approval-guard.sh",
+        "powershell": "bash ./scripts/copilot-hook-adapter.sh pre ./scripts/approval-guard.sh",
+        "timeoutSec": 15
+      },
+      {
+        "type": "command",
         "bash": "bash ./scripts/copilot-hook-adapter.sh pre ./scripts/gate-check.sh",
         "powershell": "bash ./scripts/copilot-hook-adapter.sh pre ./scripts/gate-check.sh",
         "timeoutSec": 15

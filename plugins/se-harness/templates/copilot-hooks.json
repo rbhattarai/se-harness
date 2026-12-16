@@ -4,6 +4,12 @@
     "preToolUse": [
       {
         "type": "command",
+        "bash": "bash tools/harness/copilot-hook-adapter.sh pre tools/harness/approval-guard.sh",
+        "powershell": "bash tools/harness/copilot-hook-adapter.sh pre tools/harness/approval-guard.sh",
+        "timeoutSec": 15
+      },
+      {
+        "type": "command",
         "bash": "bash tools/harness/copilot-hook-adapter.sh pre tools/harness/gate-check.sh",
         "powershell": "bash tools/harness/copilot-hook-adapter.sh pre tools/harness/gate-check.sh",
         "timeoutSec": 15

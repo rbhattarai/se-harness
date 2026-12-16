@@ -1,69 +1,148 @@
 #!/usr/bin/env bash
-# gate-check.sh — PreToolUse hook on Bash (v0).
-# HITL gate enforcement (A5 #5): blocks irreversible actions (PR creation, push, deploy)
-# while no approved requirement exists in .harness/requirements/.
-# Reads the hook JSON on stdin; v0 parses with grep (no jq dependency).
-# Exit 2 = block with message to Claude; exit 0 = allow.
+# gate-check.sh — PreToolUse hook on Bash and on irreversible MCP tools.
+# HITL gate enforcement (A5 #5): blocks irreversible actions (push, PR create/merge, deploy,
+# publish) unless the requirement they belong to was approved BY A HUMAN.
+# Exit 2 = block with message to the agent; exit 0 = allow.
 #
-# Phase 5 (workspace-orchestration plan §5.3): an approved REQ whose impact spanned 2+
-# components also gets a REQ-NNN/workspace-plan.md sibling file (see templates/workspace-plan.md
-# for the row shape). If one exists, every row must reach `status: done` too — approving the
-# requirement is not approving incomplete cross-component work. A REQ with no workspace-plan.md
-# (the common single/few-component case, §5.0) is completely unaffected by this.
+# "Approved" (req-approval.sh): frontmatter `status: approved|in-progress` AND a matching
+# .harness/approvals/REQ-NNN.approval record — written only by approve-requirement.sh, which the
+# human runs and approval-guard.sh keeps the agent away from. A record whose fingerprint no longer
+# matches the approved sections is stale: the REQ changed after approval and must be re-approved.
 #
-# Phase 8 (§5.4): every row being `done` means each component passed its OWN gate in
-# isolation — it does NOT mean the pieces work together. workspace-plan.md's frontmatter also
-# carries `integration: pending|passed|failed`, set by the workspace-orchestrator only after
-# the combined check actually ran. This gate requires `passed` too, so a feature can never be
-# described as complete solely because individual rows finished.
+# Scope: the REQs this push belongs to come from the branch name, else the unpushed commits, else
+# HEAD's message (gate_scope_reqs). When that names REQs, only THOSE unlock it — approving REQ-001
+# no longer unlocks a push of REQ-002's work. When it names none: `gate.scope: strict` in
+# profile.yaml blocks (new projects); otherwise (lenient, the default for projects that predate the
+# setting) any approved REQ unlocks, as before.
+#
+# Phase 5 (workspace-orchestration plan §5.3): an approved REQ whose impact spanned 2+ components
+# also gets a REQ-NNN/workspace-plan.md; every row must reach `status: done` too. Phase 8 (§5.4):
+# its frontmatter `integration:` must be `passed` — rows done in isolation is not the pieces
+# working together.
 
 set -u
-INPUT=$(cat)
+HERE="$(dirname "${BASH_SOURCE[0]}")"
 
-# Only inspect Bash tool calls whose command looks irreversible.
-# Escaped-quote-aware: extract the full command value first (quoted args inside the command
-# must not truncate the match), then test it.
-CMD=$(printf '%s' "$INPUT" \
-  | grep -oE '"command"[[:space:]]*:[[:space:]]*"(\\.|[^"\\])*"' | head -1 \
-  | sed -E 's/^"command"[[:space:]]*:[[:space:]]*"//; s/"$//; s/\\"/"/g; s/\\\\/\\/g')
-# Classify the command as a shell would (irreversible-cmd.sh): sees through `git -C . push`, odd
-# spacing, sudo/env prefixes and `bash -c '…'`, and ignores commands that only *mention* the words.
-# shellcheck source=irreversible-cmd.sh
-if [ -f "$(dirname "${BASH_SOURCE[0]}")/irreversible-cmd.sh" ]; then
-  . "$(dirname "${BASH_SOURCE[0]}")/irreversible-cmd.sh"
+# Helpers are vendored together (tools/harness/). If one is missing, degrade to the original
+# substring behaviour rather than fail OPEN - a missing file must never silently switch the gate off.
+if [ -f "$HERE/hook-input.sh" ]; then
+  . "$HERE/hook-input.sh"
 else
-  # Vendored (e.g. tools/harness/) without the helper: fall back to the original substring match
-  # rather than fail OPEN - a missing file must never silently switch the gate off.
-  is_irreversible() {
-    IRR_KIND=push
-    printf '%s' "$1" | grep -qE '(gh pr create|git push|docker push|terraform apply|vercel deploy|aws .* deploy|gcloud .* deploy|az .* (deploy|up))'
+  hook_read_input() { HOOK_INPUT=$(cat); }
+  hook_parse() {
+    TOOL=""
+    CMD=$(printf '%s' "$HOOK_INPUT" | sed -E 's/\\"/"/g' \
+      | grep -oE '"command"[[:space:]]*:[[:space:]]*"(\\.|[^"\\])*"' | head -1 \
+      | sed -E 's/^"command"[[:space:]]*:[[:space:]]*"//; s/"$//; s/\\"/"/g; s/\\\\/\\/g')
   }
+  hook_log() { :; }
 fi
-is_irreversible "$CMD" || exit 0
+if [ -f "$HERE/irreversible-cmd.sh" ]; then
+  # shellcheck source=irreversible-cmd.sh
+  . "$HERE/irreversible-cmd.sh"
+else
+  is_irreversible() {
+    IRR_KIND="push"
+    printf '%s' "$1" | grep -qE '(gh pr (create|merge)|git push|docker push|terraform apply|vercel deploy|aws .* deploy|gcloud .* deploy|az .* (deploy|up))'
+  }
+  is_irreversible_tool() { IRR_KIND="pr"; printf '%s' "$1" | grep -qiE '(create|merge)_pull_request|push_files'; }
+fi
+declare -F irr_maybe >/dev/null || irr_maybe() { return 0; }
+if [ -f "$HERE/req-approval.sh" ]; then
+  # shellcheck source=req-approval.sh
+  . "$HERE/req-approval.sh"
+else
+  # Vendored without the helper: the original frontmatter-only rule (no records, no scoping).
+  req_status() {
+    awk '/^---\r?$/ { n++; next }
+         n == 1 && /^status:/ { sub(/^status:[ \t]*/, ""); sub(/[ \t]*(#.*)?\r?$/, ""); sub(/\r$/, ""); print; exit }
+         n >= 2 { exit }' "$1"
+  }
+  approval_state() { case "$(req_status "$1")" in approved|in-progress) echo ok ;; *) echo not-approved; return 1 ;; esac; }
+  gate_scope_reqs() { :; }
+  gate_scope_mode() { echo lenient; }
+fi
+
+hook_read_input
+# Most tool calls (ls, git status, npm test, ...) can't be irreversible: allow them before paying for a
+# JSON parse. irr_maybe is a zero-fork superset of the classifier (see irreversible-cmd.sh).
+irr_maybe "$HOOK_INPUT" || exit 0
+TOOL=""; CMD=""
+hook_parse TOOL=tool_name,toolName CMD=command
+
+SUBJECT=""
+if [ -n "$CMD" ] && is_irreversible "$CMD"; then
+  SUBJECT="$CMD"
+elif [ -n "$TOOL" ] && is_irreversible_tool "$TOOL"; then
+  SUBJECT="tool $TOOL"
+else
+  exit 0
+fi
 
 # No harness in this repo → not our business.
 [ -d ".harness/requirements" ] || exit 0
 
-# A requirement unlocks the gate only when its FRONTMATTER says approved (or in-progress: the
-# template's lifecycle is draft -> approved -> in-progress -> done, and the human approved it
-# before it moved on). Reading just the frontmatter means a `status: approved` line in the body
-# (a code block, a quoted example) can never unlock anything, and `approvedX` is not `approved`.
-req_status() {
-  awk '/^---\r?$/ { n++; next }
-       n == 1 && /^status:/ { sub(/^status:[ \t]*/, ""); sub(/[ \t]*(#.*)?\r?$/, ""); sub(/\r$/, ""); print; exit }
-       n >= 2 { exit }' "$1"
-}
-APPROVED=""
-for f in .harness/requirements/REQ-*.md; do
-  [ -f "$f" ] || continue
-  case "$(req_status "$f")" in approved|in-progress) APPROVED="${APPROVED}${f} " ;; esac
-done
-if [ -z "$APPROVED" ]; then
-  echo "BLOCKED by se-harness gate: no requirement in .harness/requirements/ has status: approved." >&2
-  echo "Present the refined requirement to the user and get explicit approval (HITL gate) first." >&2
+APPROVE_CMD="bash $(cd "$HERE" && pwd)/approve-requirement.sh"
+case "${IRR_KIND:-}" in pr) WHAT="PR" ;; merge) WHAT="merge" ;; push) WHAT="push" ;; *) WHAT="deploy/publish" ;; esac
+
+block() {   # block <log reason> <message lines...>
+  local reason="$1"; shift
+  hook_log gate-check block "$reason" "$SUBJECT"
+  printf '%s\n' "$@" >&2
   exit 2
+}
+
+# --- which REQs does this action belong to? --------------------------------------------------------
+SCOPED=$(gate_scope_reqs)
+APPROVED=""
+PROBLEMS=""
+if [ -n "$SCOPED" ]; then
+  for id in $SCOPED; do
+    f=".harness/requirements/$id.md"
+    if [ ! -f "$f" ]; then PROBLEMS="${PROBLEMS}${id}=missing; "; continue; fi
+    st=$(approval_state "$f")
+    if [ "$st" = ok ]; then APPROVED="${APPROVED}${f} "; else PROBLEMS="${PROBLEMS}${id}=${st}; "; fi
+  done
+  if [ -n "$PROBLEMS" ]; then
+    case "$PROBLEMS" in
+      *=no-record*|*=stale*)
+        block "scoped REQ not human-approved: $PROBLEMS" \
+          "BLOCKED by se-harness gate: this $WHAT belongs to a requirement without a valid human approval (${PROBLEMS% })." \
+          "no-record/stale = the REQ is not approved, or changed after approval. Show the user the REQ and ask them to run, in their own terminal: $APPROVE_CMD <REQ-ID>" ;;
+      *)
+        block "scoped REQ not approved: $PROBLEMS" \
+          "BLOCKED by se-harness gate: this $WHAT belongs to ${SCOPED//$'\n'/, }, which is not approved (${PROBLEMS% })." \
+          "Present the refined requirement to the user and get explicit approval (HITL gate) first: $APPROVE_CMD <REQ-ID>" ;;
+    esac
+  fi
+else
+  if [ "$(gate_scope_mode)" = strict ] && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    block "unscoped (strict)" \
+      "BLOCKED by se-harness gate: can't tell which requirement this $WHAT belongs to (gate.scope: strict)." \
+      "Name the branch after it (e.g. feat/REQ-012-short-name) or put the REQ id in the commit message, then retry."
+  fi
+  STALE=""
+  for f in .harness/requirements/REQ-*.md; do
+    [ -f "$f" ] || continue
+    st=$(approval_state "$f")
+    case "$st" in
+      ok) APPROVED="${APPROVED}${f} " ;;
+      no-record|stale) STALE="${STALE}$(basename "$f" .md)=${st}; " ;;
+    esac
+  done
+  if [ -z "$APPROVED" ]; then
+    if [ -n "$STALE" ]; then
+      block "no valid approval record: $STALE" \
+        "BLOCKED by se-harness gate: no requirement has a valid human approval record (${STALE% })." \
+        "The user approves a REQ by running, in their own terminal: $APPROVE_CMD <REQ-ID>"
+    fi
+    block "no approved requirement" \
+      "BLOCKED by se-harness gate: no requirement in .harness/requirements/ has status: approved." \
+      "Present the refined requirement to the user and get explicit approval (HITL gate) first: $APPROVE_CMD <REQ-ID>"
+  fi
 fi
 
+# --- workspace plans of the approved REQs ------------------------------------------------------------
 INCOMPLETE=""
 N_INCOMPLETE=0
 NOT_INTEGRATED=""
@@ -71,44 +150,40 @@ for req_file in $APPROVED; do
   req_id=$(basename "$req_file" .md)
   plan="$(dirname "$req_file")/$req_id/workspace-plan.md"
   [ -f "$plan" ] || continue
-  while IFS= read -r row; do
-    [ -n "$row" ] || continue
-    row_status=$(printf '%s' "$row" | sed -nE 's/.*status:[[:space:]]*([^|[:space:]]*).*/\1/p')
-    case "$row_status" in
-      done) ;;
-      *)
-        N_INCOMPLETE=$((N_INCOMPLETE + 1))
-        [ "$N_INCOMPLETE" -le 5 ] || continue   # cap: keep the message short for any hook
-                                                 # adapter that truncates it (e.g. Copilot's
-                                                 # 500-char deny-reason limit) — the count below
-                                                 # still reports the true total.
-        comp=$(printf '%s' "$row" | sed -E 's/^- component: *([^|]+)\|.*/\1/' | sed 's/[[:space:]]*$//')
-        stat=$(printf '%s' "$row" | sed -E 's/.*status: *([^|]+)\|?.*/\1/' | sed 's/[[:space:]]*$//')
-        INCOMPLETE="${INCOMPLETE}${req_id}/${comp}=${stat}; "
-        ;;
-    esac
-  done < <(grep '^- component:' "$plan" 2>/dev/null)
-
+  # One awk pass per plan (no per-row subprocesses): <incomplete count> TAB <first rows> TAB <integration>
+  IFS=$'\t' read -r n rows integ < <(awk -v req="$req_id" '
+    /^integration:/ && integ == "" { v = $0; sub(/^integration:[ \t]*/, "", v); sub(/[ \t\r].*$/, "", v); integ = v }
+    /^- component:/ {
+      line = $0; sub(/\r$/, "", line)
+      comp = line; sub(/^- component:[ \t]*/, "", comp); sub(/[ \t]*\|.*$/, "", comp)
+      st = ""
+      if (match(line, /status:[ \t]*[^|]*/)) { st = substr(line, RSTART, RLENGTH); sub(/^status:[ \t]*/, "", st); sub(/[ \t]+$/, "", st) }
+      if (st != "done") { n++; if (n <= 5) rows = rows req "/" comp "=" st "; " }
+    }
+    END { printf "%d\t%s\t%s\n", n, (rows == "" ? "-" : rows), (integ == "" ? "pending" : integ) }' "$plan")
+  if [ "${n:-0}" -gt 0 ]; then
+    # cap: keep the message short for any hook adapter that truncates it (e.g. Copilot's 500-char
+    # deny-reason limit) — the count still reports the true total.
+    [ "$N_INCOMPLETE" -lt 5 ] && INCOMPLETE="${INCOMPLETE}${rows}"
+    N_INCOMPLETE=$((N_INCOMPLETE + n))
+  fi
   # Phase 8: rows can all be `done` and the combined integration check still not have passed.
-  INTEG=$(grep -m1 "^integration:" "$plan" 2>/dev/null | sed -E 's/^integration:[[:space:]]*([^[:space:]]+).*/\1/')
-  case "$INTEG" in
-    passed) ;;
-    *) NOT_INTEGRATED="${NOT_INTEGRATED}${req_id}=${INTEG:-pending}; " ;;
-  esac
+  [ "$integ" = passed ] || NOT_INTEGRATED="${NOT_INTEGRATED}${req_id}=${integ}; "
 done
 
 if [ "$N_INCOMPLETE" -gt 0 ]; then
   # Actionable line FIRST — an adapter that truncates the message (e.g. Copilot CLI's deny
   # reason, cut to 500 chars) must not lose the instruction to make room for row detail.
-  echo "BLOCKED by se-harness gate: every workspace-plan.md row must reach status: done before push/PR/deploy." >&2
-  echo "Not yet done ($N_INCOMPLETE total): ${INCOMPLETE}" >&2
-  exit 2
+  block "workspace-plan rows incomplete ($N_INCOMPLETE)" \
+    "BLOCKED by se-harness gate: every workspace-plan.md row must reach status: done before push/PR/deploy." \
+    "Not yet done ($N_INCOMPLETE total): ${INCOMPLETE}"
 fi
 
 if [ -n "$NOT_INTEGRATED" ]; then
-  echo "BLOCKED by se-harness gate: workspace-plan.md's combined integration check hasn't passed yet." >&2
-  echo "Every row being done does not mean the pieces work together — see §5.4. Status: ${NOT_INTEGRATED}" >&2
-  exit 2
+  block "integration not passed: $NOT_INTEGRATED" \
+    "BLOCKED by se-harness gate: workspace-plan.md's combined integration check hasn't passed yet." \
+    "Every row being done does not mean the pieces work together — see §5.4. Status: ${NOT_INTEGRATED}"
 fi
 
+hook_log gate-check allow "approved: ${APPROVED% }" "$SUBJECT"
 exit 0

@@ -26,7 +26,7 @@
 
 set -eu
 
-MODE=write
+MODE="write"
 FORCE=0
 while [ $# -gt 0 ]; do
   case "$1" in

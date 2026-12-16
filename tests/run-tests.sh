@@ -7,7 +7,7 @@
 #   TESTS_COUNT_FILE=<path>  (optional) write the passing-test count to <path> (for CI badge)
 
 set -u
-cd "$(dirname "${BASH_SOURCE[0]}")/.."
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 2
 
 PY=""
 for c in python3 python; do
@@ -331,6 +331,7 @@ rm -rf "$WC_FIX" "$WC_OUT"
 GC_SCRIPT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/plugins/se-harness/scripts/gate-check.sh"
 GC_FIX=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
 gc_payload() { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1"; }
+AR_SCRIPT="$(dirname "$GC_SCRIPT")/approve-requirement.sh"
 
 (cd "$GC_FIX" && gc_payload "git push origin main" | bash "$GC_SCRIPT") >/dev/null 2>&1
 check "gate-check: no .harness dir at all — allowed" test $? -eq 0
@@ -351,10 +352,14 @@ EOF
 (cd "$GC_FIX" && gc_payload "git push origin main" | bash "$GC_SCRIPT") >/dev/null 2>&1
 check "gate-check: REQ exists but draft — blocked" test $? -eq 2
 
+# frontmatter alone is no longer approval: the agent could write that line itself
 sed -i 's/status: draft/status: approved/' "$GC_FIX/.harness/requirements/REQ-001.md" 2>/dev/null \
   || sed -i '' 's/status: draft/status: approved/' "$GC_FIX/.harness/requirements/REQ-001.md"
 (cd "$GC_FIX" && gc_payload "git push origin main" | bash "$GC_SCRIPT") >/dev/null 2>&1
-check "gate-check: REQ approved, no workspace-plan.md — allowed (unchanged behavior)" test $? -eq 0
+check "gate-check: status: approved without an approval record — blocked" test $? -eq 2
+(cd "$GC_FIX" && bash "$AR_SCRIPT" REQ-001 --yes --by tester) >/dev/null 2>&1
+(cd "$GC_FIX" && gc_payload "git push origin main" | bash "$GC_SCRIPT") >/dev/null 2>&1
+check "gate-check: REQ approved by the human (record), no workspace-plan.md — allowed" test $? -eq 0
 
 mkdir -p "$GC_FIX/.harness/requirements/REQ-001"
 cat > "$GC_FIX/.harness/requirements/REQ-001/workspace-plan.md" <<'EOF'
@@ -408,6 +413,7 @@ integration: pending
 - component: frontend | status: done | owner: a | outcome: x | depends_on: - | evidence: -
 - component: cart-api | status: done | owner: b | outcome: x | depends_on: - | evidence: -
 EOF
+(cd "$GC_FIX" && bash "$AR_SCRIPT" REQ-002 --yes --by tester) >/dev/null 2>&1
 (cd "$GC_FIX" && gc_payload "git push" | bash "$GC_SCRIPT") > "$GC_OUT" 2>&1
 check "gate-check: all rows done but integration: pending — blocked" test $? -eq 2
 check "gate-check: integration-pending message cites §5.4" grep -qF "does not mean the pieces work together" "$GC_OUT"
@@ -939,6 +945,207 @@ check "otel-env: keys already in the environment are honored" \
 rm -rf "$OT_FIX"
 check "bootstrap tells Claude Code users to configure keys via /plugin configure, not .env.harness" \
   bash -c "f=plugins/se-harness/commands/harness-bootstrap.md; grep -q '/plugin configure langfuse-observability@langfuse-observability' \$f && grep -q 'langfuse/Claude-Observability-Plugin' \$f && grep -q 'no plugin' \$f && grep -q 'langfuse-otel-env.sh' \$f"
+
+# --- v1.5 hardening: shared hook input, classifier gaps, human-only approval, scoping, logs ---
+HX="$(pwd)/plugins/se-harness/scripts"
+hx_bash()    { printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1"; }
+hx_copilot() { printf '{"toolName":"bash","toolArgs":"{\\"command\\":\\"%s\\"}"}' "$1"; }
+hx_irr()     { bash -c ". '$HX/irreversible-cmd.sh'; is_irreversible \"\$1\"" _ "$1"; }
+hx_tool()    { bash -c ". '$HX/irreversible-cmd.sh'; is_irreversible_tool \"\$1\"" _ "$1"; }
+hx_parse()   { printf '%s' "$1" | bash -c ". '$HX/hook-input.sh'; hook_read_input; hook_parse V=$2; printf '%s' \"\$V\""; }
+
+# hook-input.sh: every surface's payload shape yields the same command (python and grep fallback)
+check "hook-input: Claude shape"       test "$(hx_parse "$(hx_bash 'git push origin main')" command)" = "git push origin main"
+check "hook-input: Copilot CLI toolArgs string" test "$(hx_parse "$(hx_copilot 'git push origin main')" command)" = "git push origin main"
+check "hook-input: snake_case coding agent" test "$(hx_parse '{"tool_name":"bash","tool_input":{"command":"gh pr create"}}' command)" = "gh pr create"
+check "hook-input: fallback parser (no python) reads Copilot CLI shape" \
+  bash -c "out=\$(printf '%s' '$(hx_copilot 'git push')' | PATH=/usr/bin:/bin bash -c \". '$HX/hook-input.sh'; hook_read_input; hook_parse V=command; printf '%s' \\\"\\\$V\\\"\"); test \"\$out\" = 'git push'"
+check "hook-input: values carry no CR (Windows python)" \
+  bash -c "v=\$(printf '%s' '{\"tool_name\":\"Bash\"}' | bash -c \". '$HX/hook-input.sh'; hook_read_input; hook_parse V=tool_name; printf '[%s]' \\\"\\\$V\\\"\"); test \"\$v\" = '[Bash]'"
+
+# classifier: common forms that used to slip through, and lookalikes that must not block
+for c in 'timeout 60 git push' 'nice -n 5 git push' 'sudo -u ci git push' 'xargs -I{} git push' \
+         'gh pr merge 12 --merge' 'gh workflow run deploy.yml' 'npm run deploy' 'make deploy' \
+         'pnpm release:prod' 'git subtree push --prefix d origin x' 'kubectl delete ns prod' \
+         'gh api -X PUT repos/o/r/pulls/3/merge' 'mvn -B deploy' 'cargo publish'; do
+  check "classifier blocks: $c" hx_irr "$c"
+done
+for c in 'echo "git push"' 'git commit -m "explain git push"' 'npm run test' 'make build' \
+         'timeout 5 make test' 'env -u X FOO=1 git status' 'kubectl get pods' 'gh pr view 3'; do
+  check "classifier allows: $c" bash -c "! . '$HX/irreversible-cmd.sh' || ! is_irreversible \"\$1\"" _ "$c"
+done
+for t in mcp__github__create_pull_request mcp__github__merge_pull_request mcp__github__push_files mcp__vercel__deploy_to_vercel; do
+  check "classifier blocks MCP tool: $t" hx_tool "$t"
+done
+for t in mcp__github__get_pull_request mcp__vercel__get_deploy_logs mcp__fs__delete_file; do
+  check "classifier allows MCP tool: $t" bash -c "! . '$HX/irreversible-cmd.sh' || ! is_irreversible_tool \"\$1\"" _ "$t"
+done
+
+# prefilter: irr_maybe is the zero-fork early-allow in front of the hooks, so it must be a SUPERSET of
+# the classifier — every command/tool the classifier blocks must still reach the full check.
+HX_IRR_BLOCKS=('timeout 60 git push' 'nice -n 5 git push' 'sudo -u ci git push' 'xargs -I{} git push'
+  'gh pr merge 12 --merge' 'gh pr create --fill' 'gh workflow run deploy.yml' 'npm run deploy' 'make deploy'
+  'pnpm release:prod' 'git subtree push --prefix d origin x' 'kubectl delete ns prod' 'kubectl apply -f k.yaml'
+  'gh api -X PUT repos/o/r/pulls/3/merge' 'mvn -B deploy' 'cargo publish' 'terraform apply' 'terraform destroy'
+  'helm upgrade a b' 'helm uninstall a' 'docker push img' 'gh release create v1' 'gh release upload v1 f'
+  'git p\x27\x27ush origin main' 'vercel deploy --prod' 'fly deploy' 'npx wrangler deploy' 'pulumi up'
+  'gem push x.gem' 'dotnet nuget push p.nupkg' 'gradle publishToMavenLocal' 'git send-pack origin main')
+check "prefilter irr_maybe is a superset of every blocked command (Claude and Copilot shapes)" \
+  bash -c ". '$HX/irreversible-cmd.sh'; for c in \"\$@\"; do c=\$(printf '%b' \"\$c\"); is_irreversible \"\$c\" || { echo \"not blocked: \$c\"; exit 1; }
+    irr_maybe \"{\\\"tool_input\\\":{\\\"command\\\":\\\"\$c\\\"}}\" || { echo \"prefilter missed: \$c\"; exit 1; }
+    irr_maybe \"{\\\"toolArgs\\\":\\\"{\\\\\\\"command\\\\\\\":\\\\\\\"\$c\\\\\\\"}\\\"}\" || { echo \"prefilter missed (copilot): \$c\"; exit 1; }; done" _ "${HX_IRR_BLOCKS[@]}"
+check "prefilter irr_maybe passes every blocked MCP tool" \
+  bash -c ". '$HX/irreversible-cmd.sh'; for t in mcp__github__create_pull_request mcp__github__merge_pull_request mcp__github__push_files mcp__github__create_or_update_file mcp__vercel__deploy_to_vercel; do irr_maybe \"{\\\"tool_name\\\":\\\"\$t\\\"}\" || exit 1; done"
+check "prefilter irr_maybe treats JSON whitespace escapes as separators (git<TAB>push)" \
+  bash -c ". '$HX/irreversible-cmd.sh'; irr_maybe '{\"command\":\"git\\tpush origin main\"}' && irr_maybe '{\"command\":\"git\\u0009push\"}'"
+check "prefilter irr_maybe skips everyday commands" \
+  bash -c ". '$HX/irreversible-cmd.sh'; for c in 'ls -la' 'git status' 'npm test' 'cat README.md' 'grep -rn foo src' 'git diff HEAD~1' 'pytest -q'; do ! irr_maybe \"{\\\"tool_input\\\":{\\\"command\\\":\\\"\$c\\\"}}\" || { echo \"not skipped: \$c\"; exit 1; }; done"
+
+# approval: a git repo with one REQ; approval only via the human script, bound to its sections
+HXF=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
+(
+  cd "$HXF" && git init -q -b main && git config user.name Tester && git config user.email t@example.com
+  mkdir -p .harness/requirements
+  printf -- '---\nid: REQ-001\nstatus: draft\n---\n\n# REQ-001: CSV export\n\n## Context\nold\n\n## Refined requirement\nExport loans as CSV.\n\n## Acceptance criteria\n- [ ] header row\n\n## Out of scope\n- PDF\n' > .harness/requirements/REQ-001.md
+  git add -A && git commit -qm "REQ-001: draft"
+) >/dev/null 2>&1
+# payloads with nested quoting live in files: what you read here is exactly what the hook gets
+HXP=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
+cat > "$HXP/win-write.json" <<'EOF'
+{"tool_name":"Write","tool_input":{"file_path":"C:\\p\\.harness\\approvals\\REQ-001.approval","content":"x"}}
+EOF
+cat > "$HXP/copilot-edit.json" <<'EOF'
+{"toolName":"str_replace_editor","toolArgs":"{\"command\":\"create\",\"path\":\".harness/requirements/REQ-001.md\",\"file_text\":\"---\\nstatus: approved\\n---\\n\"}"}
+EOF
+cat > "$HXP/copilot-view.json" <<'EOF'
+{"toolName":"view","toolArgs":"{\"path\":\"api.yaml\"}"}
+EOF
+cat > "$HXP/edit-moment.json" <<'EOF'
+{"tool_name":"Edit","tool_input":{"file_path":"legacy.js","old_string":"a","new_string":"import m from \"moment\""}}
+EOF
+cat > "$HXP/edit-dot.json" <<'EOF'
+{"tool_name":"Edit","tool_input":{"file_path":"legacy.js","old_string":"a","new_string":"import u from \"@acme/utilsXv2\""}}
+EOF
+hx_gate()  { (cd "$HXF" && printf '%s' "$1" | bash "$HX/gate-check.sh" >/dev/null 2>&1); }
+hx_guard() { (cd "$HXF" && printf '%s' "$1" | bash "$HX/approval-guard.sh" >/dev/null 2>&1); }
+
+check "gate: Copilot CLI push of a draft REQ is blocked (was fail-open)" bash -c "! (cd '$HXF' && printf '%s' '$(hx_copilot 'git push')' | bash '$HX/gate-check.sh' >/dev/null 2>&1)"
+check "gate: Copilot adapter turns the block into deny JSON (both shapes, valid JSON)" \
+  bash -c "cd '$HXF' && printf '%s' '$(hx_copilot 'git push')' | bash '$HX/copilot-hook-adapter.sh' pre '$HX/gate-check.sh' | \"$PY\" -c 'import json,sys; d=json.load(sys.stdin); assert d[\"permissionDecision\"]==\"deny\" and d[\"hookSpecificOutput\"][\"permissionDecision\"]==\"deny\"'"
+check "gate: MCP create_pull_request is gated" bash -c "! (cd '$HXF' && printf '%s' '{\"tool_name\":\"mcp__github__create_pull_request\",\"tool_input\":{}}' | bash '$HX/gate-check.sh' >/dev/null 2>&1)"
+
+check "guard: agent running approve-requirement.sh is blocked" bash -c "! (cd '$HXF' && printf '%s' '$(hx_bash 'bash tools/harness/approve-requirement.sh REQ-001 --yes')' | bash '$HX/approval-guard.sh' 2>/dev/null)"
+check "guard: read-only approve-requirement.sh status is allowed" hx_guard "$(hx_bash 'bash tools/harness/approve-requirement.sh status')"
+check "guard: sed setting status: approved is blocked" bash -c "! (cd '$HXF' && printf '%s' '$(hx_bash 'sed -i s/status: draft/status: approved/ .harness/requirements/REQ-001.md')' | bash '$HX/approval-guard.sh' 2>/dev/null)"
+check "guard: rm of .harness/approvals is blocked" bash -c "! (cd '$HXF' && printf '%s' '$(hx_bash 'rm -rf .harness/approvals')' | bash '$HX/approval-guard.sh' 2>/dev/null)"
+check "guard: reading an approval record is allowed" hx_guard "$(hx_bash 'cat .harness/approvals/REQ-001.approval')"
+check "guard: Edit writing status: approved into a REQ is blocked" bash -c "! (cd '$HXF' && printf '%s' '{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$HXF/.harness/requirements/REQ-001.md\",\"old_string\":\"status: draft\",\"new_string\":\"status: approved\"}}' | bash '$HX/approval-guard.sh' 2>/dev/null)"
+check "guard: Edit moving a REQ to in-progress is allowed" hx_guard "{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$HXF/.harness/requirements/REQ-001.md\",\"old_string\":\"a\",\"new_string\":\"status: in-progress\"}}"
+check "guard: Write into .harness/approvals (Windows path) is blocked" bash -c "! (cd '$HXF' && bash '$HX/approval-guard.sh' < '$HXP/win-write.json' 2>/dev/null)"
+check "guard: Copilot editor tool approving a REQ is blocked" bash -c "! (cd '$HXF' && bash '$HX/approval-guard.sh' < '$HXP/copilot-edit.json' 2>/dev/null)"
+
+(cd "$HXF" && sed -i.bak 's/^status: draft/status: approved/' .harness/requirements/REQ-001.md && rm -f .harness/requirements/REQ-001.md.bak) >/dev/null 2>&1
+check "gate: frontmatter-only approval (no record) is blocked" bash -c "! (cd '$HXF' && printf '%s' '$(hx_bash 'git push')' | bash '$HX/gate-check.sh' 2>/dev/null)"
+check "approve-requirement: refuses without a terminal or --yes" bash -c "! (cd '$HXF' && bash '$HX/approve-requirement.sh' REQ-001 </dev/null >/dev/null 2>&1)"
+(cd "$HXF" && bash "$HX/approve-requirement.sh" REQ-001 --yes --by "Tester") >/dev/null 2>&1
+check "approve-requirement: writes the record with fingerprint and approver" \
+  bash -c "grep -q '^fingerprint: sha256:[0-9a-f]\{64\}' '$HXF/.harness/approvals/REQ-001.approval' && grep -q '^approved_by: Tester' '$HXF/.harness/approvals/REQ-001.approval'"
+check "gate: human-approved REQ (scoped by HEAD's message) allows push" hx_gate "$(hx_bash 'git push')"
+(cd "$HXF" && sed -i.bak 's/- \[ \] header row/- [x] header row/; s/^old$/new context/' .harness/requirements/REQ-001.md && rm -f .harness/requirements/REQ-001.md.bak)
+check "gate: ticking a criterion / editing Context keeps the approval valid" hx_gate "$(hx_bash 'git push')"
+(cd "$HXF" && sed -i.bak 's/header row/header row and footer/' .harness/requirements/REQ-001.md && rm -f .harness/requirements/REQ-001.md.bak)
+check "gate: changing acceptance criteria after approval makes it stale (blocked)" bash -c "! (cd '$HXF' && printf '%s' '$(hx_bash 'git push')' | bash '$HX/gate-check.sh' 2>/dev/null)"
+check "approve-requirement status reports stale" bash -c "cd '$HXF' && bash '$HX/approve-requirement.sh' status | grep -q 'REQ-001.*stale'"
+(cd "$HXF" && bash "$HX/approve-requirement.sh" REQ-001 --yes) >/dev/null 2>&1
+check "gate: re-approval after the change unlocks again" hx_gate "$(hx_bash 'git push')"
+(cd "$HXF" && git checkout -qb feat/REQ-002-other) >/dev/null 2>&1
+check "gate: a branch for REQ-002 is not unlocked by REQ-001's approval" bash -c "! (cd '$HXF' && printf '%s' '$(hx_bash 'git push')' | bash '$HX/gate-check.sh' 2>/dev/null)"
+(cd "$HXF" && git checkout -q main && git commit -q --allow-empty -m "chore: tidy") >/dev/null 2>&1
+check "gate: unscoped push, lenient (no gate.scope) — any approved REQ unlocks" hx_gate "$(hx_bash 'git push')"
+(cd "$HXF" && printf 'gate:\n  scope: strict\n' > .harness/profile.yaml)
+check "gate: unscoped push, gate.scope: strict — blocked" bash -c "! (cd '$HXF' && printf '%s' '$(hx_bash 'git push')' | bash '$HX/gate-check.sh' 2>/dev/null)"
+check "hook log: decisions are recorded as valid JSON lines" \
+  bash -c "test -s '$HXF/.harness/logs/hooks.jsonl' && \"$PY\" -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1], encoding=\"utf-8\")]' '$HXF/.harness/logs/hooks.jsonl' && grep -q '\"decision\":\"block\"' '$HXF/.harness/logs/hooks.jsonl'"
+
+# memory-log-commit: logs what happened, not what the command text looked like
+mkdir -p "$HXF/.harness/memory"
+HXDAY="$HXF/.harness/memory/daily/$(date +%Y-%m-%d).md"
+(cd "$HXF" && hx_bash 'echo git commit' | bash "$HX/memory-log-commit.sh")
+check "memlog: echo \"git commit\" is not a commit" test ! -f "$HXDAY"
+(cd "$HXF" && git commit -q --allow-empty -m "feat: real subject" && hx_bash 'git commit -m whatever' | bash "$HX/memory-log-commit.sh") >/dev/null 2>&1
+check "memlog: a real commit logs HEAD's subject and sha" bash -c "grep -q 'committed: feat: real subject (' '$HXDAY'"
+(cd "$HXF" && hx_bash 'git commit -m whatever' | bash "$HX/memory-log-commit.sh")
+check "memlog: the same commit is logged once" test "$(grep -c 'feat: real subject' "$HXDAY")" -eq 1
+(cd "$HXF" && GIT_COMMITTER_DATE="2001-01-01T00:00:00Z" git commit -q --allow-empty -m "old one" && hx_bash 'git commit -m failed' | bash "$HX/memory-log-commit.sh") >/dev/null 2>&1
+check "memlog: HEAD not moved recently (failed commit) — nothing logged" bash -c "! grep -q 'old one' '$HXDAY'"
+(cd "$HXF" && printf '%s' '{"tool_name":"Bash","tool_input":{"command":"gh pr create --fill"},"tool_response":{"stdout":"https://github.com/o/r/pull/42\n"}}' | bash "$HX/memory-log-commit.sh")
+check "memlog: gh pr create logs the PR URL from the output" bash -c "grep -q 'opened PR https://github.com/o/r/pull/42' '$HXDAY'"
+
+# contract-check under Copilot: non-shell tool calls never trigger it (used to block every call)
+check "contract-check: a non-shell tool call is ignored even with a manifest" \
+  bash -c "cd '$HXF' && printf 'contracts:\n  - name: api\n    file: api.yaml\n' > workspace.yaml && echo x > api.yaml && bash '$HX/contract-check.sh' < '$HXP/copilot-view.json'"
+
+# org-validate: scans what the edit wrote, and patterns are literal
+(cd "$HXF" && printf 'banned:moment:use dayjs\nbanned:@acme/utils.v2:use @acme/core\n' > .harness/org-rules.txt && printf "import moment from 'moment'\n" > legacy.js)
+check "org-validate: unrelated edit to a legacy file doesn't re-warn" \
+  bash -c "cd '$HXF' && printf '%s' '{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"legacy.js\",\"old_string\":\"a\",\"new_string\":\"const x = 1\"}}' | bash '$HX/org-validate.sh' 2>/dev/null"
+check "org-validate: an edit that adds the banned import warns" \
+  bash -c "cd '$HXF' && ! bash '$HX/org-validate.sh' < '$HXP/edit-moment.json' 2>/dev/null"
+check "org-validate: a dot in a pattern is literal" \
+  bash -c "cd '$HXF' && bash '$HX/org-validate.sh' < '$HXP/edit-dot.json' 2>/dev/null"
+
+# run-state: start, phases, resume, close
+(cd "$HXF" && bash "$HX/run-state.sh" start "csv export" && bash "$HX/run-state.sh" bind REQ-001 \
+  && bash "$HX/run-state.sh" phase grill "done" && bash "$HX/run-state.sh" phase deep-dive started) >/dev/null 2>&1
+check "run-state: resume names the unfinished phase" bash -c "cd '$HXF' && bash '$HX/run-state.sh' resume | grep -q 'resume deep-dive'"
+check "run-state: a second start while one is open is refused" bash -c "cd '$HXF' && ! bash '$HX/run-state.sh' start other 2>/dev/null"
+check "run-state: unknown phase is refused" bash -c "cd '$HXF' && ! bash '$HX/run-state.sh' phase bogus done 2>/dev/null"
+(cd "$HXF" && bash "$HX/approve-requirement.sh" REQ-001 --yes --by Approver) >/dev/null 2>&1
+check "run-state: the human's approval lands as gate1 in the bound run" bash -c "cd '$HXF' && bash '$HX/run-state.sh' show REQ-001 | grep -q 'gate1.*passed.*by Approver'"
+(cd "$HXF" && bash "$HX/run-state.sh" close "done") >/dev/null 2>&1
+check "run-state: nothing to resume after close" bash -c "cd '$HXF' && ! bash '$HX/run-state.sh' resume >/dev/null"
+check "run-state: events are valid JSON lines" \
+  bash -c "\"$PY\" -c 'import json,sys,glob; [json.loads(l) for f in glob.glob(sys.argv[1]+\"/.harness/runs/*/events.jsonl\") for l in open(f, encoding=\"utf-8\")]' '$HXF'"
+rm -rf "$HXF" "$HXP"
+
+# hook manifests: one list of hooks, three files that must agree
+check "hooks.json: every referenced script exists" \
+  bash -c "for s in \$(grep -oE 'scripts/[a-z-]+\.sh' plugins/se-harness/hooks/hooks.json | sort -u); do test -f plugins/se-harness/\$s || exit 1; done"
+check "copilot-hooks.json runs every Claude tool hook (UserPromptSubmit excepted)" \
+  bash -c "for s in \$(grep -oE 'scripts/[a-z-]+\.sh' plugins/se-harness/hooks/hooks.json | grep -v inject-context | sed 's|scripts/||' | sort -u); do grep -q \"tools/harness/\$s\" plugins/se-harness/templates/copilot-hooks.json || exit 1; done"
+check "copilot plugin hooks.json is the template with plugin-root paths" \
+  bash -c "diff <(sed 's|tools/harness/|./scripts/|g' plugins/se-harness/templates/copilot-hooks.json) plugins/se-harness-copilot/hooks.json"
+check "claude-settings.json template is valid JSON with ask + deny rules" \
+  "$PY" -c "import json; d=json.load(open('plugins/se-harness/templates/claude-settings.json', encoding='utf-8'))['permissions']; assert 'Bash(git push:*)' in d['ask'] and d['deny']"
+
+# --- shared agent text: one fragment, marked copies, no drift ---
+check "agent fragments: every marked copy matches templates/fragments/" bash plugins/se-harness/scripts/sync-agent-fragments.sh --check
+check "agent fragments: drift in one agent is detected" \
+  bash -c "T=\$(mktemp -d); cp -R plugins/se-harness/agents plugins/se-harness/templates \$T/; sed -i.bak 's/Load the conventions first/Load conventions/' \$T/agents/architect.md; ! bash plugins/se-harness/scripts/sync-agent-fragments.sh --check \$T 2>/dev/null"
+check "agent fragments: load-conventions is shared by the implementers" \
+  bash -c "for a in implementer-backend implementer-frontend db-engineer unit-tester architect; do grep -q 'se-harness:fragment load-conventions' plugins/se-harness/agents/\$a.md || exit 1; done"
+
+# --- structural memory: one interface (skill), consumers ask for operations ---
+check "structural-memory skill defines status/query/impact/refresh" \
+  bash -c "f=plugins/se-harness/skills/structural-memory/SKILL.md; for op in status query impact refresh; do grep -q \"^### \\\`\$op\" \$f || exit 1; done"
+check "structural-memory skill has a row per driver" \
+  bash -c "f=plugins/se-harness/skills/structural-memory/SKILL.md; for d in graphify codebase-memory-mcp codegraph sourcegraph; do [ \$(grep -c \"^| \$d \" \$f) -ge 4 ] || exit 1; done"
+for f in commands/harness-goal.md agents/architect.md commands/harness-conventions.md; do
+  check "driver-agnostic consumer: $f names no specific driver" \
+    bash -c "! grep -qiE 'graphify|codegraph|codebase-memory|sourcegraph' plugins/se-harness/$f"
+done
+check "goal loop uses the structural-memory operations" \
+  bash -c "grep -q 'structural-memory' plugins/se-harness/commands/harness-goal.md && grep -q '\*\*\`impact\`\*\*' plugins/se-harness/commands/harness-goal.md"
+
+# --- goal loop wiring: run state + human approval ---
+check "goal loop resumes via run-state.sh before starting" grep -q 'run-state.sh resume' plugins/se-harness/commands/harness-goal.md
+check "goal loop binds the REQ and records gates 2/3" \
+  bash -c "f=plugins/se-harness/commands/harness-goal.md; grep -q 'run-state.sh bind REQ-NNN' \$f && grep -q 'gate gate2 passed' \$f && grep -q 'gate gate3 passed' \$f"
+check "goal loop never has the agent set status: approved" \
+  bash -c "f=plugins/se-harness/commands/harness-goal.md; grep -q 'approve-requirement.sh REQ-NNN' \$f && ! grep -qi 'record \`approved\` verbatim' \$f"
+check "init installs native permission rules and the approvals dir" \
+  bash -c "f=plugins/se-harness/commands/harness-init.md; grep -q 'claude-settings.json' \$f && grep -q '.harness/approvals/' \$f"
+check "update offers approval adoption for pre-1.5 projects" grep -q 'approve-requirement.sh adopt' plugins/se-harness/commands/harness-update.md
 
 # --- privacy invariant: plugins make no network calls (see PRIVACY.md) ---
 check "no network calls in plugin scripts" \

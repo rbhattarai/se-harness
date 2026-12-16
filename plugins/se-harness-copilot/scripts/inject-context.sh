@@ -28,14 +28,23 @@ echo "<harness-memory-context>"
 # P1: scratchpad (2K)
 emit_capped "scratchpad (open items)" "$MEM/SCRATCHPAD.md" 2048
 
-# P2: active requirement (2K) — first non-done requirement, newest first
+# P2: active requirement (2K) — first non-done requirement, newest first. Status comes from the
+# frontmatter only (same parser as gate-check.sh), so a `status: done` line in the body can't hide it.
 if [ -d ".harness/requirements" ]; then
-  for f in $(ls -t .harness/requirements/REQ-*.md 2>/dev/null); do
-    if ! grep -q "^status: *done" "$f" 2>/dev/null; then
-      emit_capped "active requirement ($f)" "$f" 2048
-      break
-    fi
-  done
+  HERE="$(dirname "${BASH_SOURCE[0]}")"
+  if [ -f "$HERE/req-approval.sh" ]; then
+    # shellcheck source=req-approval.sh
+    . "$HERE/req-approval.sh"
+  else
+    req_status() { awk '/^---\r?$/ { n++; next } n == 1 && /^status:/ { sub(/^status:[ \t]*/, ""); sub(/[ \t]*(#.*)?\r?$/, ""); print; exit } n >= 2 { exit }' "$1"; }
+  fi
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    case "$(req_status "$f")" in
+      done|epic) ;;
+      *) emit_capped "active requirement ($f)" "$f" 2048; break ;;
+    esac
+  done < <(ls -t .harness/requirements/REQ-*.md 2>/dev/null)
 fi
 
 # P3: today's daily log tail (3K)

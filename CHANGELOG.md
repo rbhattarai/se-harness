@@ -7,6 +7,39 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
 
 ## [Unreleased]
 
+### Added
+- **Human-only requirement approval**: `approve-requirement.sh <REQ-ID>` (run by a person, not the agent) records a
+  fingerprint of the REQ's approved sections in `.harness/approvals/`. Gates check the record, so an edited
+  requirement goes `stale` and needs re-approval. New `approval-guard.sh` hook blocks the agent from approving,
+  writing approval records, or setting `status: approved` itself.
+- **Scoped gates**: a push/PR/deploy is checked against the REQs its branch (`feat/REQ-NNN-…`) or commits name.
+  `gate: scope: strict` in `profile.yaml` blocks pushes that map to no REQ.
+- **Native permission rules** (`templates/claude-settings.json`), merged by `/harness-init` and `/harness-update`:
+  `ask` for push, PR, release, publish and deploy commands and MCP tools; `deny` for edits to approval records.
+- **MCP tool gating**: PR, push, release and deploy MCP tools go through the same gates as shell commands.
+- **Run state** (`run-state.sh`): append-only `.harness/runs/RUN-*/events.jsonl` with phases and gates, plus
+  `resume` to pick up an interrupted `/harness-goal`.
+- **Decision log**: every hook block/allow decision is appended to `.harness/logs/hooks.jsonl` (rotated at 1 MB;
+  `SE_HARNESS_HOOK_LOG=0` turns it off).
+- **`structural-memory` skill**: one interface (status, query, impact, refresh) over graphify, codebase-memory-mcp,
+  CodeGraph, Sourcegraph and none; commands and agents call it instead of each driver.
+- **Shared agent fragments** (`templates/fragments/`, `sync-agent-fragments.sh --check`).
+- **CI**: shellcheck, eval Layer 1 (skips missing private fixtures) and a macOS portability job.
+
+### Changed
+- **One hook-input parser** (`hook-input.sh`) for every surface. Fixes Copilot CLI payloads (`toolArgs` as a JSON
+  string), which the old grep parsing let through unchecked.
+- **Classifier** catches wrapped and indirect forms: `timeout`/`nice`/`sudo -u`/`xargs`/`npx`, `gh pr merge`,
+  `gh workflow run`, `npm run deploy`, `make deploy`, `git subtree push`, kubectl/helm/pulumi/cdk mutations and more.
+- **Hook latency**: a zero-fork prefilter allows everyday commands before any JSON parsing (about 1.0 s → 0.3 s per
+  call on Windows); workspace plans are read in one awk pass.
+- Copilot `hooks.json` is generated from `templates/copilot-hooks.json` and no longer maintained by hand.
+
+### Upgrade notes
+- REQs already `approved` before this version have no approval record: run
+  `approve-requirement.sh adopt` once (or `/harness-update`), otherwise gates report `no-record`.
+- Copilot projects: re-run the bootstrap to refresh `.github/hooks`.
+
 ## [1.4.0] — 2026-10-15
 
 Design review in the goal loop: a read-only `reviewer` agent. [Release notes](./docs/release-notes-v1.4.0.md).

@@ -34,9 +34,49 @@ jobs:
           claude plugin validate . --strict
           claude plugin validate ./plugins/se-harness --strict
 
+  shellcheck:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck (warning level)
+        # shellcheck ships on ubuntu-latest; -x follows the `. helper.sh` sources between scripts.
+        run: |
+          shellcheck --version
+          shellcheck -x -S warning plugins/se-harness/scripts/*.sh tests/run-tests.sh evals/run-evals.sh
+
+  evals-layer1:
+    # Deterministic, offline, free (~3 min): runs the real hook/scaffold scripts against the
+    # table-driven cases in evals/datasets/l1_*.jsonl. Cases built on the pinned demo-loan-app /
+    # finance-portal snapshots need those private checkouts, so they report `skip` here and run
+    # locally (bash evals/run-evals.sh fixtures && bash evals/run-evals.sh).
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Eval layer 1
+        run: bash evals/run-evals.sh --layer 1 --jobs 4 --skip-missing-fixtures
+
+  portability-macos:
+    # BSD userland (sed/grep/awk/date) catches GNU-only idioms in the hook scripts. Advisory until it
+    # has gone green once on a real runner; then drop continue-on-error so it gates merges.
+    runs-on: macos-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run test suite (BSD userland)
+        run: bash tests/run-tests.sh
+
   tests-badge:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: test
+    needs: [test, shellcheck, evals-layer1]
     runs-on: ubuntu-latest
     permissions:
       contents: write

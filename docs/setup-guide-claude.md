@@ -17,7 +17,7 @@ Installing it gives every Claude Code session:
 | **14 slash commands** | `/harness-init` (intake interview → generates all per-project artifacts), `/harness-scan` (brownfield stack + org-convention detection), `/harness-bootstrap` (recommends & installs companion plugins/MCP servers from `registry/recommendations.json`; `--reconfigure <observability\|memory\|methodology>` revisits an earlier choice), `/harness-goal` (the delivery loop: grill → refined requirement → stories/test cases → design → implement → unit/integration/e2e → PR → deploy, with **3 human-approval gates**), `/harness-sync` (four-axis drift detection & refresh), `/harness-export` (compile the harness for Copilot/Cursor), `/harness-mem-graphify` (build/maintain Graphify structural-memory indexes, per-repo and workspace-merged), `/harness-methodology-openspec` (install/init OpenSpec where chosen — `/harness-goal` drives its actual propose/archive lifecycle), `/harness-mem-codebase-memory` and `/harness-mem-codegraph` (install, register, index and refresh those structural-memory drivers per repo), `/harness-mem-sourcegraph` (connect/verify the Sourcegraph structural-memory driver, Cloud or self-hosted, and report which repos the instance has indexed), `/harness-mem-wiki` (synthesize Jira/Confluence/SharePoint/NAS docs/NAS video into the workspace-level domain wiki `/harness-goal` queries), `/harness-conventions` (capture per-area coding conventions + internal-library catalogs as docs the agents follow; workspace-level docs sync into every unit), `/harness-update` (update the plugin — marketplace first, GitHub fallback — then migrate the project's `.harness/` data: backup, whole-run rollback, hand-edited blocks never overwritten silently) |
 | **12 SDLC agents** | architect, story-writer, implementer-backend, implementer-frontend, db-engineer, unit-tester, integration-tester, e2e-planner/generator/healer, release-manager, workspace-orchestrator (multi-component requirements only) — each with a deliberately narrow tool set |
 | **8 skills** | stack-detector, requirement-grill, memory-keeper, wiki-ingest/query/lint, context-injector, coding-discipline — auto-activated by task relevance |
-| **Hooks (automatic)** | `UserPromptSubmit` injects budgeted memory context; `PreToolUse` **blocks** PR/push/deploy while no requirement is `status: approved` (the HITL gate) and blocks pushes that change a provided cross-repo contract; `PostToolUse` validates edits against your org's banned-library rules and auto-logs commits/PRs to the daily memory log |
+| **Hooks (automatic)** | `UserPromptSubmit` injects budgeted memory context; `PreToolUse` **blocks** PR/push/deploy (shell commands and GitHub MCP write tools) unless the requirement the work belongs to carries your approval record (the HITL gate), blocks the agent from approving requirements itself, and blocks pushes that change a provided cross-repo contract; `PostToolUse` validates edits against your org's banned-library rules and auto-logs commits/PRs to the daily memory log |
 | **3-tier memory** | structural code index (rebuildable), append-only decision log with typed causal links, and a synthesized domain wiki — all plain files under `.harness/`, committed with your code |
 
 What it writes into *your* repo: `AGENTS.md` + `CLAUDE.md` (inside `SEAA:GENERATED` markers —
@@ -141,9 +141,14 @@ your stack, it says so honestly instead of inventing one.
 1. The **requirement-grill** skill probes scope, edge cases, non-goals — answer honestly.
 2. It writes `.harness/requirements/REQ-001.md` (committed, YAML frontmatter,
    `status: draft`).
-3. **⛔ Gate 1 — you** review the file and flip `status: approved`. Nothing you say in chat
-   substitutes: the `PreToolUse` gate hook physically blocks `gh pr create`/`git push`/deploy
-   commands until an approved REQ exists.
+3. **⛔ Gate 1 — you** review the file and approve it in your own terminal:
+   `bash <plugin>/scripts/approve-requirement.sh REQ-001` (the agent prints the resolved path). It
+   shows what you are approving, asks to confirm, and writes `.harness/approvals/REQ-001.approval`
+   with a fingerprint of the Refined requirement / Acceptance criteria / Out of scope. Nothing said in
+   chat substitutes, and the agent is blocked from running the script or writing the record: the
+   `PreToolUse` gate hook physically blocks `gh pr create`/`git push`/deploy (and the GitHub MCP PR
+   tools) until the REQ the work belongs to has a valid record. Edit an approved section later and the
+   record goes stale until you re-run the command.
 4. Stories/test cases (to Jira/XRay if the Atlassian MCP is wired), design, implementation
    (parallel tasks in isolated worktrees via `worktree-task.sh`), unit/integration tests,
    Playwright e2e (planner → generator → healer).
@@ -417,9 +422,12 @@ marketplaces (`github/copilot-plugins`, awesome-copilot).
   `se-harness` is enabled; restart the session (commands register at session start).
 - **Scripts fail on Windows** → they run under Git Bash via the hook commands; if running
   one manually, use Git Bash, not PowerShell/cmd.
-- **Gate blocks a push you believe is legitimate** → the gate is working: check
-  `.harness/requirements/` for a REQ with `status: approved`. Only a human flipping the
-  frontmatter satisfies it — that's the point.
+- **Gate blocks a push you believe is legitimate** → the gate is working: run
+  `approve-requirement.sh status` (read-only). `no-record` = approved the old way or by hand — approve
+  it with the script (`adopt` does all of them after an upgrade); `stale` = an approved section changed
+  since — review and re-approve; `missing` = the branch names a REQ that doesn't exist. With
+  `gate.scope: strict`, also name the branch `…/REQ-NNN-…` or put the REQ id in the commit message.
+  Every decision is logged in `.harness/logs/hooks.jsonl`.
 - **`render-block.sh` says "prepended block"** → the target file had no `SEAA:GENERATED`
   markers; your original content is preserved below the new block — merge once by hand.
 - **Do I need the Copilot guide too?** Only if teammates use Copilot. The artifacts are

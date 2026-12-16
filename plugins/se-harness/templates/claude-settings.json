@@ -1,0 +1,40 @@
+{
+  "_note": "Merged into the project's .claude/settings.json by /harness-init (Step 7) and offered by /harness-update. MERGE the arrays (dedupe), never overwrite the file. These native permission rules are the first line of defence for HITL gates 2/3: Claude Code asks the human before each of these runs, independent of the hook scripts. gate-check.sh stays as the requirement-aware second layer (it knows WHICH approved REQ a push belongs to); approval-guard.sh plus the deny rules keep gate 1 (approval records) human-only. Note: bypassPermissions mode skips `ask` rules; the hooks still run there.",
+  "permissions": {
+    "ask": [
+      "Bash(git push:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr merge:*)",
+      "Bash(gh release create:*)",
+      "Bash(gh workflow run:*)",
+      "Bash(docker push:*)",
+      "Bash(npm publish:*)",
+      "Bash(pnpm publish:*)",
+      "Bash(yarn publish:*)",
+      "Bash(cargo publish:*)",
+      "Bash(npm run deploy:*)",
+      "Bash(npm run release:*)",
+      "Bash(terraform apply:*)",
+      "Bash(terraform destroy:*)",
+      "Bash(tofu apply:*)",
+      "Bash(pulumi up:*)",
+      "Bash(kubectl apply:*)",
+      "Bash(kubectl delete:*)",
+      "Bash(helm upgrade:*)",
+      "Bash(helm install:*)",
+      "Bash(vercel deploy:*)",
+      "Bash(netlify deploy:*)",
+      "Bash(firebase deploy:*)",
+      "Bash(fly deploy:*)",
+      "Bash(flyctl deploy:*)",
+      "Bash(wrangler deploy:*)",
+      "mcp__github__create_pull_request",
+      "mcp__github__merge_pull_request",
+      "mcp__github__push_files",
+      "mcp__github__create_or_update_file"
+    ],
+    "deny": [
+      "Edit(.harness/approvals/**)"
+    ]
+  }
+}

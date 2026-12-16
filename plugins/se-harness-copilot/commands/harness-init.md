@@ -348,6 +348,7 @@ Order matters; use the exact mechanics below.
    .harness/memory/wiki/index.md    (from tools/harness/templates/memory/wiki-index.md)
    .harness/memory/wiki/log.md      (from tools/harness/templates/memory/wiki-log.md)
    .harness/requirements/           (empty dir, .gitkeep)
+   .harness/approvals/              (empty dir, .gitkeep — approve-requirement.sh writes here, humans only)
    ```
 5. **`.harness/org-rules.txt`** — one line per banned pair from the org answers:
    `banned:<never>:use <use> (<reason>)`. Empty file if none (the org-validate hook no-ops).
@@ -370,6 +371,17 @@ Order matters; use the exact mechanics below.
    the version that last wrote this project's generated content),
    `initialized`/`updated` ISO dates, `profile` echo of key choices (methodology, stack,
    cloud, topology, `memory.structural_driver`), `components: {}` (Phase 3 fills this).
+8. **`.claude/settings.json` permission rules** (Claude Code) — merge
+   `tools/harness/templates/claude-settings.json`'s `permissions.ask` and `permissions.deny`
+   into the project's `.claude/settings.json`: create the file if missing; otherwise add only the
+   entries not already present, keep every existing key and entry, and never remove or reorder
+   anything (show the user the added lines). These make Claude Code itself ask before push/PR/merge/
+   deploy commands and the GitHub MCP write tools, independent of the hook scripts — the hooks stay as
+   the requirement-aware layer. Copilot: hooks only (`/harness-export` installs
+   `.github/hooks/se-harness.json`); there is no equivalent permission file.
+9. **Gate scope** — the rendered `profile.yaml` carries `gate: scope: strict` (from the template):
+   tell the user once that pushes/PRs must map to their REQ (branch `feat/REQ-NNN-…` or the REQ id in
+   commit messages), and that `lenient` restores "any approved REQ unlocks".
 
 ## Step 8 — Report & next steps
 Summarize what was created vs. skipped (already existed). Then:

@@ -103,6 +103,23 @@ version after a clean sync). At a **workspace root**, ask once which bootstrappe
 update (all / named / suggest), then run Steps 3–5 for each unit in turn and finish with one
 table: unit | schema before → after | migrated | block conflicts | skipped.
 
+## Step 5b — Enforcement upgrades (1.5+: human approval records, native permission rules)
+Check once per project; each is opt-in and idempotent:
+1. **Approval records.** `bash tools/harness/approve-requirement.sh status` — any REQ
+   that is `approved`/`in-progress` with `no-record` was approved under the old frontmatter-only rule
+   and **now blocks push/PR/deploy**. Tell the user, and ask them to run, in their own terminal (you
+   must not — approval-guard.sh blocks it): `bash <absolute path>/approve-requirement.sh adopt`. It
+   shows each such REQ and records their approval of it as it stands.
+2. **Permission rules.** Offer to merge `tools/harness/templates/claude-settings.json`'s
+   `permissions.ask` / `permissions.deny` into `.claude/settings.json` (same merge rules as
+   `/harness-init` Step 7 item 8). Copilot: refresh `.github/hooks/se-harness.json` from
+   `templates/copilot-hooks.json` — it gained `approval-guard.sh`.
+3. **Gate scope.** If `profile.yaml` has no `gate:` section, explain the choice (`strict`: a push must
+   map to its REQ via branch name or commit message; absent = `lenient`, today's behaviour) and add
+   `gate:\n  scope: strict` only if they want it.
+4. **.gitignore.** Append any `templates/gitignore.harness` lines that are missing (`.harness/logs/`,
+   `.harness/runs/ACTIVE`).
+
 ## Step 6 — Report
 Plugin: X → Y (or already current) · migrated: schema A → B (or none) · backup path ·
 `.seaa.proposed`/`.seaa.bak` files left for the user to review · next: review the diff and

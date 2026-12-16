@@ -1,6 +1,6 @@
 ---
 id: REQ-000            # unique, threads through branch / commits / PR / story
-status: draft          # draft → approved (HUMAN ONLY flips this) → in-progress → done
+status: draft          # draft → approved (HUMAN ONLY: approve-requirement.sh) → in-progress → done
 size: ""              # S | M | L — scope triage result (step 2b)
 parent: ""            # epic REQ id when this is one phase of a larger change
 phase: ""             # phase number/name within the parent

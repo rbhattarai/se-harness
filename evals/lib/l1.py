@@ -15,7 +15,7 @@ from pathlib import Path
 
 import graders
 from common import (EVALS_DIR, GOLDEN_DIR, PLUGIN_DIR, SCRIPTS_DIR, Check, CaseResult, Sandbox,
-                    apply_appends, apply_files, build_fixture, bash, finalize, git, posix, run)
+                    FixtureUnavailable, apply_appends, apply_files, build_fixture, bash, finalize, git, posix, run)
 
 REQ_TMPL = "---\nid: {id}\nstatus: {status}{comment}\ngoal: \"test\"\n---\n\n# {id}\n{body}\n"
 
@@ -46,6 +46,18 @@ def write_reqs(root: Path, reqs: list[dict] | None) -> None:
             (pd / "workspace-plan.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def approve_reqs(root: Path, reqs: list[dict] | None, vendored_alone: bool = False) -> None:
+    """An approved/in-progress REQ in the shorthand means a HUMAN approved it: record that the only
+    way the harness accepts - approve-requirement.sh writes .harness/approvals/REQ-NNN.approval.
+    `"record": false` keeps just the frontmatter line (what an agent could write by itself)."""
+    if vendored_alone:          # gate-check alone has no record support: frontmatter is all it reads
+        return
+    for r in reqs or []:
+        if r.get("status") in ("approved", "in-progress") and r.get("record", True):
+            run([bash(), posix(SCRIPTS_DIR / "approve-requirement.sh"), r["id"], "--yes", "--by", "eval"],
+                cwd=root, stdin="", timeout=30)
+
+
 def payload(command: str) -> str:
     return json.dumps({"tool_name": "Bash", "tool_input": {"command": command}})
 
@@ -74,6 +86,7 @@ def run_hook(case: dict) -> CaseResult:
             git(root, "add", "-A")
             git(root, "commit", "-q", "-m", "eval baseline")
         write_reqs(root, case.get("req"))
+        approve_reqs(root, case.get("req"), bool(case.get("vendored_alone")))
         apply_files(root, {_dates(k): v for k, v in (case.get("files") or {}).items()})
         apply_appends(root, case.get("appends"))
         for rel in case.get("crlf", []):                       # convert an existing file to CRLF
@@ -84,7 +97,7 @@ def run_hook(case: dict) -> CaseResult:
             git(root, "add", rel)
         if case.get("commit_edits"):
             git(root, "add", "-A")
-            git(root, "commit", "-q", "-m", "edits")
+            git(root, "commit", "-q", "-m", case.get("commit_message", "edits"))
 
         if "command" in case:
             stdin = payload(case["command"])
@@ -299,6 +312,13 @@ def run_pipeline_selftest(case: dict) -> CaseResult:
     if target is None:
         res.checks.append(Check("target_exists", False, case["target"]))
         return finalize(res)
+    # The layer 2/3 runners swallow exceptions into a failed sample, so a missing fixture has to be
+    # caught here or --skip-missing-fixtures would report it as a pipeline failure.
+    snap = str(target.get("fixture", "demo-loan-app+harness")).partition("+")[0]
+    from common import cache_path
+    if os.environ.get("EVAL_SKIP_MISSING_FIXTURES") == "1" and snap != "empty" and not cache_path(snap).is_dir():
+        res.status, res.note = "skip", f"fixture snapshot '{snap}' not built (source repo unavailable here)"
+        return res
     if target["kind"] in ("unit_tester",) or target.get("scenario") == "happy":
         import reference as ref
         if not ref.node_available():
@@ -341,6 +361,9 @@ def run_case(case: dict) -> CaseResult:
     kind = case.get("kind", "hook")
     try:
         return RUNNERS[kind](case)
+    except FixtureUnavailable as e:   # --skip-missing-fixtures: private source repo not here (CI)
+        return CaseResult(case.get("id", "?"), 1, case.get("suite", kind), status="skip",
+                          note=f"fixture snapshot '{e}' not built (source repo unavailable here)")
     except Exception as e:  # a crashing case must not take the run down
         r = CaseResult(case.get("id", "?"), 1, kind, status="error", note=f"{type(e).__name__}: {e}")
         r.checks.append(Check("harness_error", False, r.note))

@@ -120,7 +120,7 @@ COMPONENTS=$(awk '
 ' "$MANIFEST")
 
 declare -A SEEN_IDS=()
-while IFS='|' read -r cid ckind ctype cpath; do
+while IFS='|' read -r cid _ckind ctype cpath; do
   [ -n "$cid" ] || continue
   if [ -n "${SEEN_IDS[$cid]:-}" ]; then
     fail "duplicate component id '$cid'"
