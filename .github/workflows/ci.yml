@@ -63,10 +63,9 @@ jobs:
         run: bash evals/run-evals.sh --layer 1 --jobs 4 --skip-missing-fixtures
 
   portability-macos:
-    # BSD userland (sed/grep/awk/date) catches GNU-only idioms in the hook scripts. Advisory until it
-    # has gone green once on a real runner; then drop continue-on-error so it gates merges.
+    # BSD userland (sed/grep/awk/date) and macOS's bash 3.2 catch GNU-only and bash-4 idioms in the
+    # hook scripts. Gates merges (green on a real runner since v1.5.0).
     runs-on: macos-latest
-    continue-on-error: true
     permissions:
       contents: read
     steps:
