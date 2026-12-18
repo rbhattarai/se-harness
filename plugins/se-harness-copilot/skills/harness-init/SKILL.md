@@ -222,22 +222,26 @@ and `shared.jira_project`/`shared.confluence_spaces`/`shared.sharepoint_sites`:
   reporting success.
 
 Ask only what wasn't detected and isn't already inherited. Cover:
-1. **Methodology** (workspace-scoped by default) — four choices, in this order:
+1. **Methodology** (workspace-scoped by default) — five choices, in this order:
    **se-harness (built-in)** (this framework's own SDLC: grill → REQ → story → architecture
    doc → implement → gates loop, zero extra dependencies — the recommended default; record
    `methodology: se-harness`) / **OpenSpec** (brownfield, delta-based) / **Spec Kit**
-   (greenfield, spec-first) / **BMAD** (roles/stakeholders, enterprise).
+   (greenfield, spec-first) / **BMAD** (roles/stakeholders, enterprise) / **EGM**
+   (Elephant-Goldfish Model: design specs drafted with full context, then reviewed by
+   fresh-context subagents before a human approves; record `methodology: egm`).
    Recommend based on project type; user decides. **Be honest about what's actually wired**:
    only se-harness (built-in) and OpenSpec change `/harness-goal`'s own behavior today — pick
    OpenSpec and step 3 of that loop runs `/opsx:propose` to seed the REQ, step 10 runs
-   `/opsx:archive` to close it (`/harness-methodology-openspec` handles setup). Picking BMAD or
-   Spec Kit installs the tool via `/harness-bootstrap` for the user's own parallel/manual use,
-   but `/harness-goal` still runs its own built-in loop regardless, exactly like choosing
-   se-harness (built-in) — say this plainly when either comes up, don't imply parity with
-   OpenSpec. If this repo's choice **deviates** from an inherited workspace default, that's a
-   documented exception: record it as an inline comment next to `methodology:` in this repo's
-   `profile.yaml` (e.g. `methodology: bmad   # workspace default is openspec — deviates because
-   <reason>`), never a silent divergence.
+   `/opsx:archive` to close it (`/harness-methodology-openspec` handles setup). Picking BMAD,
+   Spec Kit or EGM installs the tool via `/harness-bootstrap` for the user's own parallel/manual
+   use, but `/harness-goal` still runs its own built-in loop regardless, exactly like choosing
+   se-harness (built-in) — say this plainly when any of them comes up, don't imply parity with
+   OpenSpec. EGM is a Claude Code plugin (also Codex CLI and Antigravity, **not Copilot CLI**)
+   and needs Claude Code 2.1.271+ — mention both when it's picked. If this repo's choice
+   **deviates** from an inherited workspace default, that's a documented exception: record it
+   as an inline comment next to `methodology:` in this repo's `profile.yaml` (e.g.
+   `methodology: bmad   # workspace default is openspec — deviates because <reason>`), never a
+   silent divergence.
 2. **Stack** — *new projects only* (existing projects get this from `/harness-scan`):
    offer presets first — `Python (FastAPI + Postgres)`, `Node + React (Express/Postgres/Redis)`,
    `Node + Angular`, `Other (specify)` — then confirm databases/messaging/devops details.

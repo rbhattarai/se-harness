@@ -209,19 +209,21 @@ WV_METHOD_CODE=$?
 check "workspace-validate: invalid shared.methodology exits 2" test "$WV_METHOD_CODE" -eq 2
 check "workspace-validate: invalid shared.methodology is reported" \
   grep -qF "shared.methodology 'scrum-of-scrums' is not one of" "$WV_OUT"
-for m in se-harness openspec spec-kit bmad; do
+for m in se-harness openspec spec-kit bmad egm; do
   printf 'workspace:\n  name: acme\n  shared:\n    methodology: %s\n' "$m" > "$WV_FIX/method-$m.yaml"
   check "workspace-validate: shared.methodology '$m' is accepted" \
     bash plugins/se-harness/scripts/workspace-validate.sh "$WV_FIX/method-$m.yaml"
 done
-check "init offers all four methodology choices, including se-harness (built-in)" \
-  bash -c "f=plugins/se-harness/commands/harness-init.md; grep -q 'se-harness (built-in)' \$f && grep -q 'OpenSpec' \$f && grep -q 'Spec Kit' \$f && grep -q 'BMAD' \$f && grep -q 'methodology: se-harness' \$f"
-check "registry: methodologies are se-harness (native), openspec, spec-kit and bmad" \
+check "init offers all five methodology choices, including se-harness (built-in) and EGM" \
+  bash -c "f=plugins/se-harness/commands/harness-init.md; grep -q 'se-harness (built-in)' \$f && grep -q 'OpenSpec' \$f && grep -q 'Spec Kit' \$f && grep -q 'BMAD' \$f && grep -q 'EGM' \$f && grep -q 'methodology: se-harness' \$f && grep -q 'methodology: egm' \$f"
+check "registry: methodologies are se-harness (native), openspec, spec-kit, bmad and egm" \
   "$PY" -c "
 import json
 m = json.load(open('plugins/se-harness/registry/recommendations.json', encoding='utf-8'))['methodologies']
 assert m['se-harness']['kind'] == 'native' and 'none' not in m
-assert {'se-harness', 'openspec', 'spec-kit', 'bmad'} <= set(m)"
+assert {'se-harness', 'openspec', 'spec-kit', 'bmad', 'egm'} <= set(m)
+e = m['egm']
+assert e['kind'] == 'plugin' and e['marketplace'] == 'google/elephant-goldfish-model' and e['plugin'] == 'egm@egm'"
 
 # violations: bad boundary.type, path outside any unit, missing evidence, unknown component id
 cat > "$WV_FIX/bad.yaml" <<'EOF'
@@ -1062,6 +1064,7 @@ check "gate: unscoped push, lenient (no gate.scope) — any approved REQ unlocks
 check "gate: unscoped push, gate.scope: strict — blocked" bash -c "! (cd '$HXF' && printf '%s' '$(hx_bash 'git push')' | bash '$HX/gate-check.sh' 2>/dev/null)"
 check "hook log: decisions are recorded as valid JSON lines" \
   bash -c "test -s '$HXF/.harness/logs/hooks.jsonl' && \"$PY\" -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1], encoding=\"utf-8\")]' '$HXF/.harness/logs/hooks.jsonl' && grep -q '\"decision\":\"block\"' '$HXF/.harness/logs/hooks.jsonl'"
+
 
 # memory-log-commit: logs what happened, not what the command text looked like
 mkdir -p "$HXF/.harness/memory"

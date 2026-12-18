@@ -7,6 +7,13 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
 
 ## [Unreleased]
 
+### Added
+- **EGM methodology** — [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) is now a
+  fifth methodology choice (`methodology: egm`) in `/harness-init`, `/harness-bootstrap --reconfigure methodology`,
+  `profile.yaml`/`workspace.yaml` and `workspace-validate.sh`. `/harness-bootstrap` installs it as a Claude Code
+  plugin (`google/elephant-goldfish-model`, `egm@egm`). Like BMAD and Spec Kit, it is installed for your own use
+  (`/egm:egm-draft`, `/egm:egm-review`, …); `/harness-goal` does not delegate to it yet. Not available on Copilot CLI.
+
 ## [1.5.0] — 2026-12-16
 
 ### Added

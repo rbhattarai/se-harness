@@ -47,8 +47,8 @@ METHOD=$(awk '
 ' "$MANIFEST")
 if [ -n "$METHOD" ]; then
   case "$METHOD" in
-    se-harness|openspec|spec-kit|bmad) ;;
-    *) fail "shared.methodology '$METHOD' is not one of se-harness|openspec|spec-kit|bmad" ;;
+    se-harness|openspec|spec-kit|bmad|egm) ;;
+    *) fail "shared.methodology '$METHOD' is not one of se-harness|openspec|spec-kit|bmad|egm" ;;
   esac
 fi
 

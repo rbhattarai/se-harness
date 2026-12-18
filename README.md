@@ -79,9 +79,10 @@ plugin marketplace.
   framework's own loop, zero extra dependencies) or **OpenSpec**, and `/harness-goal` actually
   drives it: OpenSpec's `/opsx:propose` seeds the requirement, se-harness's own gated
   implementers still do the work, `/opsx:archive` closes it out once deployed
-  (`/harness-methodology-openspec` handles setup). BMAD and Spec Kit install for your own
+  (`/harness-methodology-openspec` handles setup). BMAD, Spec Kit and
+  [EGM](https://github.com/google/elephant-goldfish-model) (Elephant-Goldfish Model) install for your own
   parallel use — honestly labeled as not yet delegated to, rather than implying parity.
-  The choice is recorded in the profile (`methodology: se-harness | openspec | spec-kit | bmad`), is
+  The choice is recorded in the profile (`methodology: se-harness | openspec | spec-kit | bmad | egm`), is
   inherited from the workspace manifest, and can be revisited with `/harness-bootstrap --reconfigure methodology`.
 - **Multi-repo aware** — declare products in `workspace.yaml` with a contracts registry;
   `contract-check.sh` blocks pushes that change a provided contract and names the consumer
@@ -237,7 +238,7 @@ Commands, in order, and what actually happens at each one:
    repo root**: since `workspace.yaml` already declares two sibling units, mono-repo detection
    confirms it rather than proposing it fresh, then asks once whether to bootstrap both units
    now. Say yes, and it asks the shared questions exactly once — methodology (se-harness
-   built-in / OpenSpec / Spec Kit / BMAD), structural-memory driver (CodeGraph /
+   built-in / OpenSpec / Spec Kit / BMAD / EGM), structural-memory driver (CodeGraph /
    codebase-memory-mcp / Graphify / defer) — then loops into `loan-webapp` (stack
    auto-detected: Node, TypeScript, Express, EJS, Docker — you confirm, nothing else to ask)
    and `lending-webapp` (same detection, shared choices inherited silently, no re-asking).
@@ -334,7 +335,7 @@ The harness has been run on all three project shapes it supports:
   at init (the case that motivated `--reconfigure`), and Graphify was configured correctly. The same
   steps work on any multi-repo project you point it at.
 
-OpenSpec is the only external methodology `/harness-goal` delegates to; Spec Kit and BMAD have not been
+OpenSpec is the only external methodology `/harness-goal` delegates to; Spec Kit, BMAD and EGM have not been
 tried.
 
 ## Status
@@ -378,9 +379,9 @@ and `/harness-goal` querying structural memory and driving a chosen methodology 
 undelegated.
 
 The **structural-memory** (CodeGraph vs. codebase-memory-mcp vs. Graphify vs. Sourcegraph) and **methodology**
-(BMAD vs. Spec Kit vs. OpenSpec vs. se-harness's own loop) bake-offs are both still open by
+(BMAD vs. Spec Kit vs. OpenSpec vs. EGM vs. se-harness's own loop) bake-offs are both still open by
 design — pick one, defer, or mix per project — but Graphify and OpenSpec are now the
-reference implementations with real `/harness-goal` integration; the other four install but
+reference implementations with real `/harness-goal` integration; the others install but
 don't change `/harness-goal`'s behavior yet. Also on the roadmap: a web profile-builder.
 **Evals:** layer 1 (no model, free) and layer 2 are done and passing; layer 3 has only run its
 pressure scenario live — status and backlog in [`docs/evals-plan.md`](./docs/evals-plan.md).
