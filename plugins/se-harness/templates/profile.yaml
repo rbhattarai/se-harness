@@ -13,8 +13,8 @@ methodology: openspec       # se-harness | openspec | spec-kit | bmad | egm — 
                              # exists (phase 3); a value that deviates from it should carry a
                              # trailing comment explaining why (a documented exception, not a
                              # silent one). "se-harness" displays as "se-harness (built-in)" —
-                             # only it and openspec are actually delegated to by /harness-goal
-                             # today — bmad/spec-kit/egm install but don't change /harness-goal's
+                             # only it, openspec and egm are actually delegated to by
+                             # /harness-goal today — bmad/spec-kit install but don't change /harness-goal's
                              # own behavior yet (registry note).
 
 stack:                      # detected by /harness-scan or chosen at init

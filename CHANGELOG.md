@@ -12,7 +12,21 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
   fifth methodology choice (`methodology: egm`) in `/harness-init`, `/harness-bootstrap --reconfigure methodology`,
   `profile.yaml`/`workspace.yaml` and `workspace-validate.sh`. `/harness-bootstrap` installs it as a Claude Code
   plugin (`google/elephant-goldfish-model`, `egm@egm`). Like BMAD and Spec Kit, it is installed for your own use
-  (`/egm:egm-draft`, `/egm:egm-review`, …); `/harness-goal` does not delegate to it yet. Not available on Copilot CLI.
+  (`/egm:egm-draft`, `/egm:egm-review`, …). Not available on Copilot CLI.
+- **`/harness-goal` delegates to EGM** — with `methodology: egm`, step 3 writes the grill output as EGM's
+  `discussion_summary.md`, follows `egm-draft` to produce `docs/designs/<feature>.md`, then runs `egm-review` and
+  `egm-resolve` before Gate 1: every Blocker and Major is fixed or explicitly accepted by the user. The REQ points at
+  the design (`egm_design:`) and keeps its own acceptance criteria. Step 5 builds worktree tasks from the design's
+  Detailed Implementation section and runs `egm-drift-report` on the merged result; e2e planning reads the design's
+  Goals. Size S goals and Copilot CLI fall back to the built-in loop.
+- **`/harness-methodology-egm`** — gated EGM setup: Claude Code 2.1.271+ check, confirmed plugin install and enable,
+  optional headless `Read(...)` rules (only on confirmation), lockfile record. `/harness-bootstrap` hands off to it.
+
+### Changed
+- **Requirement approval covers the EGM design** — `req-approval.sh` adds the REQ's `egm_design` file to the approval
+  fingerprint (new `req_linked_files` helper, shared with the OpenSpec files), so editing the design after approval
+  makes it stale. The design's own `**Status:**` header line is left out, so the user can mark it Approved after
+  approving without invalidating the record. `approve-requirement.sh` lists the linked spec files the human is approving.
 
 ## [1.5.0] — 2026-12-16
 

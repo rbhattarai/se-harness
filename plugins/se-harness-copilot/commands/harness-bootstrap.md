@@ -62,10 +62,10 @@ and stop. Only that topic's profile fields and components are touched — never 
      command's Step 3 install for that one driver.
    - **methodology** → write `methodology` (a value that differs from the workspace default gets
      the trailing "documented exception" comment); OpenSpec → hand off to
-     `/harness-methodology-openspec`; BMAD and EGM → this command's Step 3 plugin install for that
-     one entry; Spec Kit → its CLI install. The choices are se-harness (built-in) / OpenSpec /
-     Spec Kit / BMAD / EGM. Remind that only se-harness (built-in) and OpenSpec are delegated to
-     by `/harness-goal`.
+     `/harness-methodology-openspec`; EGM → hand off to `/harness-methodology-egm`; BMAD → this
+     command's Step 3 plugin install for that one entry; Spec Kit → its CLI install. The choices
+     are se-harness (built-in) / OpenSpec / Spec Kit / BMAD / EGM. Remind that only se-harness
+     (built-in), OpenSpec and EGM are delegated to by `/harness-goal`.
    - **evals** → ask which part changes: product evals on/off, adapters (add or remove), judge
      (provider/model/family — re-apply the different-family rule from `/harness-init` Step 6b), or
      budget. Write `profile.yaml`'s `evals:` block and the matching keys of
@@ -217,7 +217,11 @@ For each selected component, by `kind`:
   `claude plugin marketplace add <marketplace>` (third-party only) then
   `claude plugin install <plugin>`. If the `claude` CLI is unavailable in this environment,
   print the exact `/plugin` commands for the user to run interactively and mark the item
-  `pending-manual` in the lockfile.
+  `pending-manual` in the lockfile. **Exception: the EGM component.** Hand off to
+  `/harness-methodology-egm` instead of the bare install (confirm first). It owns the
+  Claude Code 2.1.271+ check, the Copilot-CLI stop, the enable step, the optional headless
+  permission rules and the lockfile record, and it's what `/harness-goal` later expects to find
+  already set up.
 - **cli**: run the registry's `install` command verbatim (confirm with the user first — it
   executes third-party code). **Exception: the Graphify component.** Don't run its bare
   `uv tool install graphifyy` here — hand off to `/harness-mem-graphify` instead (confirm

@@ -76,12 +76,15 @@ plugin marketplace.
   workspace-level wiki — synthesis only, never a raw copy; the live source stays one MCP call
   or file-open away.
 - **Methodology-aware, not methodology-locked** — pick **se-harness (built-in)** (this
-  framework's own loop, zero extra dependencies) or **OpenSpec**, and `/harness-goal` actually
-  drives it: OpenSpec's `/opsx:propose` seeds the requirement, se-harness's own gated
-  implementers still do the work, `/opsx:archive` closes it out once deployed
-  (`/harness-methodology-openspec` handles setup). BMAD, Spec Kit and
-  [EGM](https://github.com/google/elephant-goldfish-model) (Elephant-Goldfish Model) install for your own
-  parallel use — honestly labeled as not yet delegated to, rather than implying parity.
+  framework's own loop, zero extra dependencies), **OpenSpec** or
+  **[EGM](https://github.com/google/elephant-goldfish-model)** (Elephant-Goldfish Model), and
+  `/harness-goal` actually drives it. OpenSpec: `/opsx:propose` seeds the requirement and
+  `/opsx:archive` closes it out once deployed (`/harness-methodology-openspec` handles setup).
+  EGM: an EGM design doc is drafted from the grilled goal and reviewed by fresh-context "goldfish"
+  subagents before you approve it at Gate 1, the approval fingerprints that design, and EGM's
+  drift report checks the merged code against it (`/harness-methodology-egm` handles setup).
+  Either way se-harness's own gated implementers still do the work. BMAD and Spec Kit install
+  for your own parallel use — honestly labeled as not yet delegated to, rather than implying parity.
   The choice is recorded in the profile (`methodology: se-harness | openspec | spec-kit | bmad | egm`), is
   inherited from the workspace manifest, and can be revisited with `/harness-bootstrap --reconfigure methodology`.
 - **Multi-repo aware** — declare products in `workspace.yaml` with a contracts registry;
@@ -178,6 +181,7 @@ Run these in order the first time; after that you mostly just run `/harness-goal
 | 5 | If you chose **Graphify** as structural memory | `/harness-mem-graphify` | Builds the code index (per repo, plus one merged workspace graph). Re-run after large refactors. Not needed for other memory drivers. **Sourcegraph** (Cloud or self-hosted) has no index to build: use `/harness-mem-sourcegraph` instead (connect, verify, and which repos are on the instance). |
 | 6 | If you configured **Jira / Confluence / SharePoint / NAS** sources | `/harness-mem-wiki [source]` | Synthesizes those non-code sources into the domain wiki `/harness-goal` queries. Needs credentials in the workspace `.env.harness`; asks before ingesting. |
 | 7 | If you chose **OpenSpec** as methodology | `/harness-methodology-openspec` | Installs and initializes OpenSpec so `/harness-goal` can drive its propose/archive lifecycle. |
+| 7 | If you chose **EGM** as methodology | `/harness-methodology-egm` | Installs and enables the EGM plugin (Claude Code 2.1.271+, not Copilot CLI) so `/harness-goal` can drive its draft/review/drift lifecycle. Start a new session afterwards. |
 | 8 | **Every change** | `/harness-goal "<what you want>"` | The delivery loop. Starts with a preflight (conventions + memory ready?), sizes the change, then grill → requirement → story → implement → tests → PR → deploy, with 3 human approval gates. |
 | 9 | Periodically (weekly, after upgrades) | `/harness-sync` | Detects drift: stack changes, new recommendations, stale convention docs, template updates, memory health; refreshes only generated content. |
 | 10 | To use another tool | `/harness-export` | Compiles agents and hooks for Copilot / Cursor (Codex reads `AGENTS.md` natively). |
@@ -295,6 +299,7 @@ single-unit goals to try first: [`docs/demo/README.md`](./docs/demo/README.md#pa
 | `/harness-export` | Compile agents + hooks for Copilot / Cursor (Codex reads `AGENTS.md` natively); workspace-wide in one pass |
 | `/harness-mem-graphify` | Build/maintain Graphify structural-memory indexes — per-repo, and merged at workspace level |
 | `/harness-methodology-openspec` | Install/init OpenSpec where chosen — `/harness-goal` drives its actual propose/archive lifecycle |
+| `/harness-methodology-egm` | Install/enable the EGM plugin where chosen (Claude Code only) — `/harness-goal` drives its draft → goldfish review → drift-report lifecycle |
 | `/harness-mem-codebase-memory` | Install/register/index/refresh codebase-memory-mcp per repo, with optional cross-repo linking |
 | `/harness-mem-codegraph` | Install/register/index/refresh CodeGraph (colbymchenry fully; codegraph-ai register-and-verify), with the telemetry choice asked, not assumed |
 | `/harness-mem-sourcegraph` | Connect the Sourcegraph structural-memory driver (Cloud or self-hosted; user-scope, per-repo or Copilot wiring), verify it works, and report which workspace repos the instance has indexed. Builds nothing — the instance indexes |
@@ -335,8 +340,8 @@ The harness has been run on all three project shapes it supports:
   at init (the case that motivated `--reconfigure`), and Graphify was configured correctly. The same
   steps work on any multi-repo project you point it at.
 
-OpenSpec is the only external methodology `/harness-goal` delegates to; Spec Kit, BMAD and EGM have not been
-tried.
+OpenSpec and EGM are the external methodologies `/harness-goal` delegates to; the EGM delegation is
+new and has not yet been run end to end on a real project. Spec Kit and BMAD have not been tried.
 
 ## Status
 
@@ -380,7 +385,7 @@ undelegated.
 
 The **structural-memory** (CodeGraph vs. codebase-memory-mcp vs. Graphify vs. Sourcegraph) and **methodology**
 (BMAD vs. Spec Kit vs. OpenSpec vs. EGM vs. se-harness's own loop) bake-offs are both still open by
-design — pick one, defer, or mix per project — but Graphify and OpenSpec are now the
+design — pick one, defer, or mix per project — but Graphify, OpenSpec and EGM are now the
 reference implementations with real `/harness-goal` integration; the others install but
 don't change `/harness-goal`'s behavior yet. Also on the roadmap: a web profile-builder.
 **Evals:** layer 1 (no model, free) and layer 2 are done and passing; layer 3 has only run its

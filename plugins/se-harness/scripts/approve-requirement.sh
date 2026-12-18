@@ -88,6 +88,12 @@ show_summary() {   # what the human is approving
   echo "=== $(basename "$f" .md): $(sed -nE 's/^# (REQ-[0-9]+: )?//p' "$f" | head -1)"
   echo "status: $(req_status "$f")"
   _req_approved_text "$f" | sed 's/^/  | /' | head -60
+  local linked
+  linked=$(req_linked_files "$f")
+  if [ -n "$linked" ]; then
+    echo "Approving also covers these spec files in full (read them before you confirm):"
+    printf '%s\n' "$linked" | sed 's/^/  - /'
+  fi
   local open
   open=$(awk '/^## Open questions/ { o = 1; next } /^## / { o = 0 } o && /^[ \t]*- / && !/<anything/' "$f")
   if [ -n "$open" ]; then

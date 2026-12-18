@@ -1065,6 +1065,46 @@ check "gate: unscoped push, gate.scope: strict — blocked" bash -c "! (cd '$HXF
 check "hook log: decisions are recorded as valid JSON lines" \
   bash -c "test -s '$HXF/.harness/logs/hooks.jsonl' && \"$PY\" -c 'import json,sys; [json.loads(l) for l in open(sys.argv[1], encoding=\"utf-8\")]' '$HXF/.harness/logs/hooks.jsonl' && grep -q '\"decision\":\"block\"' '$HXF/.harness/logs/hooks.jsonl'"
 
+# EGM: approving a REQ that names an egm_design approves that design too
+EGF=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
+(
+  cd "$EGF" && git init -q -b main && git config user.name Tester && git config user.email t@example.com
+  mkdir -p .harness/requirements docs/designs
+  printf -- '---\nid: REQ-001\nstatus: draft\negm_design: docs/designs/csv-export.md\n---\n\n# REQ-001: CSV export\n\n## Refined requirement\nExport loans as CSV.\n\n## Acceptance criteria\n- [ ] header row\n\n## Out of scope\n- PDF\n' > .harness/requirements/REQ-001.md
+  printf '# CSV export\n\n*   **Status:** Proposed\n\n## Goals\n- header row\n\n## Detailed Implementation\n- src/export.ts: new\n' > docs/designs/csv-export.md
+  git add -A && git commit -qm "REQ-001: draft"
+) >/dev/null 2>&1
+eg_gate() { (cd "$EGF" && printf '%s' "$(hx_bash 'git push')" | bash "$HX/gate-check.sh" >/dev/null 2>&1); }
+check "egm: req_linked_files lists the REQ's egm_design" \
+  bash -c "cd '$EGF' && . '$HX/req-approval.sh' && test \"\$(req_linked_files .harness/requirements/REQ-001.md)\" = docs/designs/csv-export.md"
+check "egm: approve-requirement shows the design among what is being approved" \
+  bash -c "cd '$EGF' && out=\$(bash '$HX/approve-requirement.sh' REQ-001 --yes --by Tester 2>&1) && printf '%s' \"\$out\" | grep -q 'docs/designs/csv-export.md'"
+check "egm: approved REQ + unchanged design allows push" eg_gate
+(cd "$EGF" && printf -- '- src/export.ts: also stream\n' >> docs/designs/csv-export.md)
+check "egm: editing the design after approval makes it stale (blocked)" bash -c "! (cd '$EGF' && printf '%s' '$(hx_bash 'git push')' | bash '$HX/gate-check.sh' 2>/dev/null)"
+(cd "$EGF" && bash "$HX/approve-requirement.sh" REQ-001 --yes) >/dev/null 2>&1
+check "egm: re-approval after the design change unlocks again" eg_gate
+(cd "$EGF" && sed -i.bak 's/Status:\*\* Proposed/Status:** Approved/' docs/designs/csv-export.md && rm -f docs/designs/csv-export.md.bak)
+check "egm: the design's own Status line flipping to Approved keeps the approval valid" \
+  bash -c "grep -q 'Status:\*\* Approved' '$EGF/docs/designs/csv-export.md' && cd '$EGF' && printf '%s' '$(hx_bash 'git push')' | bash '$HX/gate-check.sh' >/dev/null 2>&1"
+(cd "$EGF" && mv docs/designs/csv-export.md docs/designs/moved.md)
+check "egm: a moved/missing design reads as stale, not as approved" bash -c "! (cd '$EGF' && printf '%s' '$(hx_bash 'git push')' | bash '$HX/gate-check.sh' 2>/dev/null)"
+check "egm: an egm_design outside the repo is never read into the fingerprint" \
+  bash -c "cd '$EGF' && . '$HX/req-approval.sh' && for d in ../secret.md /etc/passwd 'C:/x.md'; do printf -- '---\nid: REQ-009\negm_design: %s\n---\n' \"\$d\" > .harness/requirements/REQ-009.md; test -z \"\$(req_linked_files .harness/requirements/REQ-009.md)\" || exit 1; done"
+
+# EGM delegation wiring: /harness-goal drives draft → goldfish review → drift; setup is gated
+check "goal: EGM path drafts via egm-draft, reviews before Gate 1, records egm_design" \
+  bash -c "f=plugins/se-harness/commands/harness-goal.md; grep -q 'Methodology is EGM' \$f && grep -q 'egm-draft' \$f && grep -q 'egm-review' \$f && grep -q 'egm-resolve' \$f && grep -q 'egm_design: docs/designs/<feature>.md' \$f && grep -q 'discussion_summary.md' \$f"
+check "goal: EGM skills are followed in-thread with EGM's own plugin root" \
+  bash -c "f=plugins/se-harness/commands/harness-goal.md; grep -q 'disable-model-invocation' \$f && grep -q \"EGM's plugin root, not se-harness's\" \$f && grep -q 'EGM artifact directory: .harness/requirements/REQ-NNN/egm' \$f"
+check "goal: EGM tasks come from Detailed Implementation; drift report runs in step 5" \
+  bash -c "f=plugins/se-harness/commands/harness-goal.md; grep -q 'Detailed Implementation Plan' \$f && grep -q 'Verification Plan' \$f && grep -q 'egm-drift-report' \$f && grep -q 'Unexplained deviation' \$f"
+check "goal: EGM falls back to the built-in loop for size S and Copilot CLI" \
+  bash -c "grep -q 'For \*\*size S\*\* do the same' plugins/se-harness/commands/harness-goal.md"
+check "methodology-egm: version check, Copilot stop, whole-plugin install, lockfile" \
+  bash -c "f=plugins/se-harness/commands/harness-methodology-egm.md; grep -q '2.1.271' \$f && grep -q 'does \*\*not\*\* support' \$f && grep -q 'claude plugin install egm@egm' \$f && grep -q 'agentstack.lock' \$f && grep -q 'only after they confirm' \$f"
+check "bootstrap hands EGM off to /harness-methodology-egm" \
+  bash -c "grep -q 'Exception: the EGM component' plugins/se-harness/commands/harness-bootstrap.md && grep -q 'harness-methodology-egm' plugins/se-harness/registry/recommendations.json"
 
 # memory-log-commit: logs what happened, not what the command text looked like
 mkdir -p "$HXF/.harness/memory"

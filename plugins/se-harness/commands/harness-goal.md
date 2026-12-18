@@ -161,6 +161,56 @@ tasks.md}` as it normally would. Fill `REQ-NNN.md` as a **thin pointer**, not a 
 summary, deep-dive impact map, `openspec_change_id: <change-id>` in frontmatter, status stays
 `draft` — don't re-write what `proposal.md`/`specs/` already say.
 
+**Methodology is EGM** (`methodology: egm`): the EGM design doc becomes the spec, and EGM's
+goldfish review runs **before** Gate 1, so the human approves a design that fresh-context
+reviewers have already examined.
+- **When EGM doesn't apply.** On Copilot CLI (EGM doesn't support it) fall through to the "any
+  other methodology" path below and say so in one line. For **size S** do the same: EGM's own
+  guidance sends small changes to EGM Lite "or your normal workflow". This loop *is* the normal
+  workflow, and EGM Lite's `exec` phase would implement outside the worktree-isolated, gated
+  implementers. Offer the full EGM path if the user wants it for an S change anyway.
+- **Locate EGM.** Find the installed plugin: the highest `<version>` under
+  `~/.claude/plugins/cache/egm/egm/` that has `skills/egm-draft/SKILL.md`. Not found, or no `egm:*`
+  agents are available in this session → that's a setup gap. Say so and point at
+  `/harness-methodology-egm` (a fresh install needs a new session) rather than guessing a path.
+- **How to run an EGM skill.** EGM's skills set `disable-model-invocation: true`, so the Skill tool
+  refuses them. Read the `SKILL.md` and follow it in this thread. **The plugin-root variable inside
+  EGM's files means EGM's plugin root, not se-harness's.** Substitute the path you located
+  (EGM's preflight asks you to read `<egm-root>/docs/claude.md` first). Start every EGM run with
+  the line `EGM artifact directory: .harness/requirements/REQ-NNN/egm`, so its drafts and reports
+  land next to the REQ, not in the repo root. EGM's reviewers must be fresh-context subagents
+  (the `egm:*` agents). If you can't spawn subagents, stop: a same-context review is not a
+  goldfish review, and EGM itself refuses to continue.
+- **Draft.** Write the grill output (the falsifiable goal, constraints, decisions, rejected
+  alternatives, out-of-scope items) and the deep-dive impact map to
+  `.harness/requirements/REQ-NNN/egm/discussion_summary.md`. `egm-draft` accepts that file as its
+  context, which skips `egm-brainstorm`: step 1 already did the interrogation brainstorm would
+  repeat. Then follow `egm-draft`. Its section approval gates (Overview & Goals, Technical Plan,
+  Alternatives Considered, Detailed Implementation) go to the user as EGM asks. They are drafting
+  checkpoints, not Gate 1. When it asks for the target directory, use `docs/designs/` unless the
+  repo already keeps designs elsewhere. Make sure the design's `## Detailed Implementation Plan`
+  section (its `### Target Files to Create/Modify` list) names every file to change, create or
+  delete, because step 5 builds its tasks from it, and that `## Open Questions` is empty or each
+  one is answered before Gate 1, the same rule as the REQ's own open questions.
+- **Goldfish review.** Follow `egm-review` on the finished design. First state the cost: about 10
+  reviewer subagents for a design with an implementation plan (7 without one), roughly 175k–310k
+  tokens in EGM's own measured runs. Recommend the **uninterrupted** preset, which writes one
+  `consolidated_review_report.md`. Offer the interactive preset if the user wants to steer each
+  stage. Then follow `egm-resolve` on the findings. Every 🔴 Blocker and 🟡 Major must end up
+  fixed in the design, or **explicitly accepted by the user** with a reason recorded in the REQ's
+  Context. Never decline one on the user's behalf. 🟢 Nits can stay open; list them.
+- **REQ as a thin pointer.** Fill `REQ-NNN.md` with: grill summary and deep-dive impact map in
+  Context, `egm_design: docs/designs/<feature>.md` in frontmatter, and a link to the review
+  report. EGM designs have Goals and Non-Goals but **no acceptance criteria**, so the REQ keeps its
+  own **Acceptance criteria** (falsifiable, one per Goal at least) and its **Out of scope** (the
+  design's Non-Goals, summarized). That is not duplication: the gate, the tests and the e2e plan
+  all need criteria the design doesn't state. Status stays `draft`.
+- **The design's own `**Status:**` line.** EGM's template has `Draft | Proposed | In Review |
+  Approved`. Set it to `In Review` during the goldfish review and `Proposed` when presenting
+  Gate 1. **Never set it to `Approved` yourself**: approval is the human's act, recorded by
+  `approve-requirement.sh`. After Gate 1 the user may flip it to `Approved`; that one line is left
+  out of the approval fingerprint, so doing so doesn't make the approval stale.
+
 **Any other methodology (including se-harness's own built-in loop)**: fill the created
 `REQ-NNN.md` directly (grill output + deep-dive impact; status stays `draft`) — unchanged.
 
@@ -175,8 +225,9 @@ that keeps a single-repo goal exactly as simple as today:
 
 **Stop and present it** (REQ, and workspace-plan.md if one was created — for OpenSpec, point at
 `openspec/changes/<change-id>/proposal.md` and `specs/` alongside it, since that's where the
-real spec content lives, not in the REQ itself). Assumptions you made go under "resolved by agent
-default" so the gate shows them. Then `run-state.sh bind REQ-NNN`.
+real spec content lives, not in the REQ itself; for EGM, point at the `egm_design` file and the
+review report, with the open Nits and any user-accepted Blockers/Majors listed). Assumptions you
+made go under "resolved by agent default" so the gate shows them. Then `run-state.sh bind REQ-NNN`.
 
 **Approval is the human's act, not yours.** You never write `status: approved` and never run
 `approve-requirement.sh` (approval-guard.sh blocks both). Ask the user to run, in their own terminal,
@@ -193,6 +244,9 @@ docs say should happen before `/opsx:apply` — step 5 below deliberately never 
 `/opsx:apply` itself (se-harness's own worktree-isolated, gate-enforced implementer agents do
 the actual coding, same as any other methodology, reading `tasks.md` as their task source), so
 there's no second OpenSpec-side approval to collect; don't ask twice for one decision.
+For EGM, this approval **is** the "human review" step of EGM's own core loop, and it covers the
+whole `egm_design` file: `approve-requirement.sh` lists it and fingerprints it, so **any edit to the
+design after approval makes the approval stale**, the same as an edit to the acceptance criteria.
 `gate-check.sh` blocks push/PR/deploy unless the REQ the work belongs to (branch name `…/REQ-NNN-…`,
 else the REQ id in the commit messages) has a valid approval record, and — once a workspace plan
 exists for this REQ — while any of its rows haven't reached `status: done` either. Name branches
@@ -239,13 +293,27 @@ sibling repo from here, it says so and falls back to the step-5 handoff: tell th
    which.) **OpenSpec REQ** (has `openspec_change_id`): `/opsx:propose` already drafted
    `openspec/changes/<change-id>/design.md` — architect **refines** it (same "resolve open
    questions with the user" discipline, applied to what's already there) rather than authoring
-   one from scratch; `REQ-NNN/design.md` stays a pointer to it, not a second copy.
+   one from scratch; `REQ-NNN/design.md` stays a pointer to it, not a second copy. **EGM REQ**
+   (has `egm_design`): the design was drafted, goldfish-reviewed and human-approved at Gate 1, so
+   the architect **checks** it against the codebase (structural-memory `impact`, the files named in
+   Detailed Implementation) rather than redesigning it. Implementation-level notes that don't
+   change the design go in `REQ-NNN/design.md`, which points at the design and holds only those
+   notes. A resolved question that **does** change the design is edited into the `egm_design`
+   file. That makes the Gate 1 approval stale, so tell the user why and ask them to re-run
+   `approve-requirement.sh REQ-NNN` before any code. Don't route around it by putting design
+   changes in `REQ-NNN/design.md`.
 2. Break the design into tasks. **OpenSpec REQ**: derive the breakdown from
    `openspec/changes/<change-id>/tasks.md`'s checklist instead of inventing one — one
    `worktree-task.sh create` per checklist item (or logical group of adjacent items), and check
    each one off in `tasks.md` as its worktree task completes, so OpenSpec's own tracking stays
-   truthful. **Any other methodology**: typical order — db first, then backend ∥ frontend in
-   parallel:
+   truthful. **EGM REQ**: derive the breakdown from the design's `## Detailed Implementation Plan`
+   section, whose `### Target Files to Create/Modify` list names every file to change, create or
+   delete. Its `### Verification Plan` (build, test, lint, coverage, e2e commands) joins the
+   automated gate in item 5 below. Make one `worktree-task.sh create`
+   per logical group of those files (by layer: schema, backend, frontend), and name each task's
+   files in its delegation message. A file the work needs that the section doesn't list is a design
+   gap. Raise it with the user, don't silently widen the task. **Any other methodology**: typical
+   order — db first, then backend ∥ frontend in parallel:
    ```
    bash ${CLAUDE_PLUGIN_ROOT}/scripts/worktree-task.sh create REQ-NNN db-schema
    bash ${CLAUDE_PLUGIN_ROOT}/scripts/worktree-task.sh create REQ-NNN backend-api
@@ -275,6 +343,15 @@ sibling repo from here, it says so and falls back to the step-5 handoff: tell th
    implementer, then re-run the tests and the reviewer once; a second round still red goes to the
    user rather than looping. `note` findings are listed in the PR evidence, not fixed. The reviewer
    never edits, and no refactor happens here beyond what a finding asks for.
+   **EGM REQ** (has `egm_design`, whatever its size, so this runs even when the reviewer is
+   skipped for S): also follow EGM's `egm-drift-report` on the merged result,
+   scoped to the one `egm_design` file, with the same artifact-directory line as step 3. It writes
+   `<date>_DRIFT_REPORT.md` under `REQ-NNN/egm/`. Every difference it reports cites both the design
+   and the code. A **Missing implementation** or an **Unexplained deviation** goes back to the owning
+   implementer, the same as a failing test. An **Intentional deviation**, or any proposed "Design
+   correction", is the user's call: either the code changes, or the design is corrected, which
+   makes the approval stale and needs re-approval before the PR. Never edit the design to match the
+   code on your own. "No drift detected" is the green result.
 7. **AI-eval gate** *(only when the REQ lists `ai_features`)*: run
    `bash ${CLAUDE_PLUGIN_ROOT}/scripts/eval-run.sh run --feature <f> --compare` for each listed
    feature (it states its cost estimate first and stops at the budget cap — exit 3 means the cap
@@ -290,7 +367,9 @@ sibling repo from here, it says so and falls back to the step-5 handoff: tell th
 **OpenSpec REQ**: `openspec/changes/<change-id>/specs/`'s scenarios are already written in a
 WHEN/THEN shape close to test-case form — e2e-planner should read them as additional input
 alongside `test-cases.md`, not ignore them in favor of re-deriving the same scenarios from
-scratch. **e2e-planner** turns `test-cases.md` into `e2e-plan.md` → **e2e-generator** writes Playwright
+scratch. **EGM REQ**: give e2e-planner the `egm_design` file's Goals, Critical User Journeys and
+Technical Plan as additional input. Every Goal and every CUJ should map to at least one scenario,
+and the Non-Goals mark what not to test. **e2e-planner** turns `test-cases.md` into `e2e-plan.md` → **e2e-generator** writes Playwright
 specs against the live app (real selectors via Playwright MCP) → failures classified by
 **e2e-healer** (test defects healed; app regressions reported back to step 5, never papered over).
 If `workspace-plan.md` exists and the acceptance criteria span components, these specs target
@@ -299,7 +378,7 @@ workspace-orchestrator's integration check (step 5, item 4) exercises — don't 
 narrower e2e suite that only covers this repo's slice.
 
 ## 7. Pull request  ⛔ HITL GATE 2
-Present the evidence table: diff summary, unit/integration/e2e results, org-rule compliance, convention-doc compliance (rule numbers cited; areas with no confirmed doc), design-review result (`review.md`: findings fixed / open notes, or "skipped: size S"), AI-eval result when the REQ lists `ai_features` (per feature: pass^k, regressions vs baseline, unknowns to read, cost, the results file — or "no AI features"),
+Present the evidence table: diff summary, unit/integration/e2e results, org-rule compliance, convention-doc compliance (rule numbers cited; areas with no confirmed doc), design-review result (`review.md`: findings fixed / open notes, or "skipped: size S"), for an EGM REQ the goldfish-review outcome (Blockers/Majors fixed vs user-accepted, open Nits) and the drift-report result, AI-eval result when the REQ lists `ai_features` (per feature: pass^k, regressions vs baseline, unknowns to read, cost, the results file — or "no AI features"),
 anything hand-rolled because no internal component fit. If `workspace-plan.md` exists, include
 its current row statuses **and** `integration:` result in the evidence — `gate-check.sh` blocks
 the PR itself while any row isn't `done` or `integration:` isn't `passed` (phase 8, §5.4: rows
@@ -328,7 +407,12 @@ passed), locate and follow the installed `/opsx:archive` command the same way st
 `/opsx:propose` — it moves `openspec/changes/<change-id>/` to
 `openspec/changes/archive/<timestamp>/` and updates the living specs; this is deliberately the
 *last* thing that happens, not right after merge, since the spec should only be promoted to
-canonical once the change is live. Append the day's entry: what shipped, decisions, dead ends,
+canonical once the change is live. **EGM REQ**: there is nothing to archive. The design doc is
+already canonical in `docs/designs/` and merged with the PR. Check that it's listed in that
+directory's `SITEMAP.md` (or `README.md`), which `egm-draft` maintains. Don't edit the design at
+close: it is the approved record, and later drift is what `egm-drift-report` exists to find.
+Suggest the user schedule a periodic drift report over `docs/designs/` (EGM suggests weekly).
+Append the day's entry: what shipped, decisions, dead ends,
 typed links (`[[REQ-NNN]] solves [[...]]`). If domain knowledge changed, wiki-ingest the delta.
 Commits/PRs were auto-logged by the post-commit hook — don't duplicate them. Finally
 `run-state.sh phase close done` and `run-state.sh close done`.

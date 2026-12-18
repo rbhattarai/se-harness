@@ -8,6 +8,8 @@ story: ""              # Jira story key once created (system of record — A5 #4
 test_cases: []         # XRay/Zephyr keys once created
 ai_features: []        # eval features (evals/eval.config.json) this REQ changes; the gate then needs
                        # their req-tagged eval cases to pass on HEAD (`eval-run.sh gate --req`)
+egm_design: ""         # methodology: egm only — repo-relative path of the EGM design doc
+                       # (docs/designs/<feature>.md); approving this REQ approves that file too
 created: YYYY-MM-DD
 goal: ""               # one sentence — the user's original ask
 ---

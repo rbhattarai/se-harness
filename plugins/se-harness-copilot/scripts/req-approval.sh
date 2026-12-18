@@ -13,12 +13,14 @@
 #     approved_at: <UTC ISO-8601>
 #
 # The fingerprint covers the parts a human approves — Refined requirement, Acceptance criteria,
-# Out of scope (+ the OpenSpec proposal/specs when the REQ points at a change) — not frontmatter
+# Out of scope (+ the linked spec files: the OpenSpec proposal/specs when the REQ points at a change,
+# the EGM design doc when it names one — see req_linked_files) — not frontmatter
 # or Context/Impact, which later steps legitimately fill in (story keys, consumer tasks). Change an
 # approved section afterwards and the record goes stale: the gate blocks until the human re-approves.
 #
 #   req_status <file>          frontmatter status (empty if none)
 #   req_fingerprint <file>     sha256:<hex> of the approved sections
+#   req_linked_files <file>    methodology spec files the approval also covers, one per line
 #   approval_state <file>      prints: ok | not-approved | no-record | stale   (exit 0 only for ok)
 #   gate_scope_mode            strict | lenient   (profile.yaml `gate.scope`; absent = lenient)
 #   gate_scope_reqs            REQ ids this push/PR belongs to (branch, then unpushed commits,
@@ -60,14 +62,42 @@ _req_approved_text() {
     /^## / { keep = ($0 ~ /^## (Refined requirement|Acceptance criteria|Out of scope)[[:space:]]*$/) }
     keep')
   if [ -n "$sections" ]; then printf '%s\n' "$sections"; else printf '%s\n' "$body"; fi
+  local egm; egm=$(req_field egm_design "$f")
+  req_linked_files "$f" | while IFS= read -r p; do
+    printf '\n@@ %s\n' "$p"
+    if [ "$p" = "$egm" ]; then
+      # The EGM template's own "* **Status:** Draft|Proposed|In Review|Approved" header line is
+      # bookkeeping, not design content: flipping it to Approved after the human approved must not
+      # make that approval stale. Everything else in the design is covered.
+      tr -d '\r' < "$p" | sed -E 's/[[:space:]]+$//' | grep -vE '^[[:space:]]*[*-][[:space:]]+\*\*Status:\*\*'
+    else
+      tr -d '\r' < "$p" | sed -E 's/[[:space:]]+$//'
+    fi
+  done
+}
+
+# The methodology's own spec files a REQ points at — approving the REQ approves these too, so an
+# edit to one after approval makes the approval stale, same as an edit to the REQ's own sections.
+#   openspec_change_id: <id>   → openspec/changes/<id>/proposal.md + specs/**/*.md
+#   egm_design: <path>         → that EGM design doc (docs/designs/<feature>.md), minus its
+#                                "**Status:**" header line (see _req_approved_text). Must be a
+#                                repo-relative path without '..'; anything else is ignored here,
+#                                which leaves the fingerprint without it (a missing or moved
+#                                design therefore reads as stale against a record that had it).
+req_linked_files() {
+  local f="$1" id d
   id=$(req_field openspec_change_id "$f")
   if [ -n "$id" ] && [ -d "openspec/changes/$id" ]; then
     { [ -f "openspec/changes/$id/proposal.md" ] && echo "openspec/changes/$id/proposal.md"
       [ -d "openspec/changes/$id/specs" ] && find "openspec/changes/$id/specs" -type f -name '*.md'
-    } | LC_ALL=C sort | while IFS= read -r p; do
-      printf '\n@@ %s\n' "$p"; tr -d '\r' < "$p" | sed -E 's/[[:space:]]+$//'
-    done
+    } | LC_ALL=C sort
   fi
+  d=$(req_field egm_design "$f")
+  case "$d" in
+    ""|/*|[A-Za-z]:*|*..*) ;;
+    *) [ -f "$d" ] && printf '%s\n' "$d" ;;
+  esac
+  return 0
 }
 
 req_fingerprint() {
