@@ -721,7 +721,7 @@ check "harness-mem-wiki: drives doc-extract.sh" grep -q 'scripts/doc-extract.sh'
 check "harness-mem-wiki: no longer limited to PDF/Office" bash -c "! grep -q 'Fingerprint each PDF/Office' $MW"
 check "harness-mem-wiki: skipping a format ignores only that extension" grep -q 'only that extension' "$MW"
 check "harness-mem-wiki: records format decisions in the manifest" grep -q 'formats: {<ext>' "$MW"
-check "harness-mem-wiki: flags scanned PDFs/images, no OCR install offered" grep -q 'OCR is out of scope' "$MW"
+check "harness-mem-wiki: scanned PDFs/images need no OCR install; the agent looks at the pictures" bash -c "grep -q 'need no OCR install' '$MW' && grep -q 'doc-extract.sh --images' '$MW'"
 check "harness-mem-wiki: supports user-supplied converters" grep -q 'registry-extra' "$MW"
 
 # --- plugin is self-contained: a marketplace install copies ONLY plugins/se-harness/ ---
@@ -1240,7 +1240,7 @@ check "goal loop never has the agent set status: approved" \
   bash -c "f=plugins/se-harness/commands/harness-goal.md; grep -q 'approve-requirement.sh REQ-NNN' \$f && ! grep -qi 'record \`approved\` verbatim' \$f"
 check "init installs native permission rules and the approvals dir" \
   bash -c "f=plugins/se-harness/commands/harness-init.md; grep -q 'claude-settings.json' \$f && grep -q '.harness/approvals/' \$f"
-check "update offers approval adoption for pre-1.5 projects" grep -q 'approve-requirement.sh adopt' plugins/se-harness/commands/harness-update.md
+check "update offers approval adoption for pre-1.5 projects (via the stable launcher)" grep -q 'se-harness.sh approve-requirement adopt' plugins/se-harness/commands/harness-update.md
 
 # --- shell lint: shellcheck when present, `bash -n` fallback with a NOTICE when its install fails ---
 LS_SCRIPTS="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/plugins/se-harness/scripts"
@@ -1293,6 +1293,78 @@ rm -rf "$LS_T"
 # --- privacy invariant: plugins make no network calls (see PRIVACY.md) ---
 check "no network calls in plugin scripts" \
   bash -c "! grep -rlE 'curl |wget |Invoke-WebRequest|Invoke-RestMethod' plugins/*/scripts/"
+
+# --- live-trial gaps (demo-loan-app screenshots) ---
+SX="$(pwd)/plugins/se-harness/scripts"
+# contract-check: an approved REQ's "## Contract changes" lets exactly those contracts through
+CCF=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
+( cd "$CCF" && git init -q && git config user.email t@t && git config user.name t && git config core.autocrlf false \
+  && printf 'contracts:\n  - name: loan-api\n    file: api/openapi.yaml\n    provider: a\n    consumers: [b]\n  - name: other\n    file: api/other.yaml\n    provider: x\n    consumers: [y]\n' > workspace.yaml \
+  && mkdir -p api .harness/requirements .harness/approvals && echo a > api/openapi.yaml && echo a > api/other.yaml && git add -A && git commit -qm init \
+  && printf -- '---\nid: REQ-002\nstatus: draft\n---\n# REQ-002\n## Refined requirement\nx\n## Acceptance criteria\n- [ ] y\n## Out of scope\n- z\n## Contract changes\n- loan-api (api/openapi.yaml)\n' > .harness/requirements/REQ-002.md \
+  && git checkout -qb feat/REQ-002-x && bash "$SX/approve-requirement.sh" REQ-002 --yes && echo b >> api/openapi.yaml && git commit -qam "REQ-002 x" ) >/dev/null 2>&1
+CC_DECL=$(cd "$CCF" && bash "$SX/contract-check.sh" HEAD~1 >/dev/null 2>&1; echo $?)
+CC_UNDECL=$(cd "$CCF" && echo b >> api/other.yaml && git commit -qam more >/dev/null 2>&1; bash "$SX/contract-check.sh" HEAD~2 >/dev/null 2>&1; echo $?)
+CC_STALE=$(cd "$CCF" && git reset -q --hard HEAD~1 && sed -i.bak 's/^- loan-api (api\/openapi.yaml)$/- loan-api\n- other/' .harness/requirements/REQ-002.md && rm -f .harness/requirements/*.bak && echo c >> api/other.yaml && git commit -qam m2 >/dev/null 2>&1; bash "$SX/contract-check.sh" HEAD~2 >/dev/null 2>&1; echo $?)
+check "contract-check: a contract the approved REQ declares under Contract changes passes" test "$CC_DECL" = 0
+check "contract-check: an undeclared contract change still blocks" test "$CC_UNDECL" = 2
+check "contract-check: adding to Contract changes after approval makes it stale and blocks" test "$CC_STALE" = 2
+rm -rf "$CCF"
+# approval-guard: redirects to /dev/null aren't writes; real writes still blocked
+AGF=$(mktemp -d 2>/dev/null || mktemp -d -t seharness); mkdir -p "$AGF/.harness/approvals" "$AGF/.harness/requirements"
+ag() { ( cd "$AGF" && printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | bash "$SX/approval-guard.sh" >/dev/null 2>&1 ); echo $?; }
+check "guard: a read-only look with 2>/dev/null is allowed" test "$(ag 'ls .harness/approvals 2>/dev/null')" = 0
+check "guard: a write with 2>/dev/null in it is still blocked" test "$(ag 'echo x 2>/dev/null > .harness/approvals/f')" = 2
+mkdir -p "$AGF/tools/harness" && cp "$SX/se-harness.sh" "$AGF/tools/harness/"
+AG_MSG=$(cd "$AGF" && printf '{"tool_name":"Bash","tool_input":{"command":"bash x/approve-requirement.sh REQ-1"}}' | bash "$SX/approval-guard.sh" 2>&1 >/dev/null)
+check "guard: the approve command it shows is the stable launcher, not the versioned cache path" bash -c "printf '%s' \"\$1\" | grep -q 'bash tools/harness/se-harness.sh approve-requirement <REQ-ID>'" _ "$AG_MSG"
+check "guard: the agent can't run approve-requirement through the launcher" test "$(ag 'bash tools/harness/se-harness.sh approve-requirement REQ-1')" = 2
+rm -rf "$AGF"
+check "se-harness.sh launcher runs the sibling script" bash -c "cd '$SX' && bash se-harness.sh approve-requirement status >/dev/null 2>&1; [ \$? -ne 127 ] && ! bash se-harness.sh 'x;rm' >/dev/null 2>&1"
+# harness-check: plugin enabled at a parent (mono-repo root) counts
+HCF=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
+( cd "$HCF" && git init -q && mkdir -p .claude app/.harness/requirements && echo '{"enabledPlugins":{"se-harness@se-harness":true}}' > .claude/settings.json && echo '<!-- se-harness -->' > app/AGENTS.md ) >/dev/null 2>&1
+HC_OUT=$(cd "$HCF/app" && CLAUDE_CONFIG_DIR="$HCF/nouser" bash "$SX/eval-run.sh" harness-check 2>&1)
+check "harness-check: se-harness enabled at the mono-repo root counts for a unit" bash -c "printf '%s' \"\$1\" | grep -q 'PASS hooks:'" _ "$HC_OUT"
+rm -rf "$HCF"
+# doc-extract --images: embedded pictures out of a .docx
+DXF=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
+"$PY" -c "import zipfile,sys; z=zipfile.ZipFile(sys.argv[1],'w'); z.writestr('word/document.xml','<w/>'); z.writestr('word/media/image1.png','x'); z.writestr('word/media/image2.emf','x'); z.close()" "$DXF/t.docx" 2>/dev/null
+DX_OUT=$(bash "$SX/doc-extract.sh" --images "$DXF/t.docx" -o "$DXF/out" 2>/dev/null | sed 's#.*/##')
+check "doc-extract --images unpacks a .docx's viewable pictures (skips emf)" test "$DX_OUT" = image1.png
+rm -rf "$DXF"
+# graphify hook: a CodeGraph unit with a graphify: key in its profile is not refreshed
+GUF=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
+mkdir -p "$GUF/bin" "$GUF/u/.harness" "$GUF/u/graphify-out"
+printf '#!/usr/bin/env bash\ntouch "%s/called"\n' "$GUF" > "$GUF/bin/graphify"; chmod +x "$GUF/bin/graphify"
+printf 'memory:\n  structural_driver: codegraph\n  graphify:\n    llm_labels: false\n' > "$GUF/u/.harness/profile.yaml"; echo '{}' > "$GUF/u/graphify-out/graph.json"
+( cd "$GUF/u" && PATH="$GUF/bin:$PATH" bash "$SX/graphify-update-hook.sh" --git-post-commit ) >/dev/null 2>&1; sleep 1
+check "graphify hook reads structural_driver exactly (a graphify: key alone doesn't count)" test ! -e "$GUF/called"
+rm -rf "$GUF"
+# docs
+C=plugins/se-harness/commands
+check "question rules (four options, no None in multiSelect, no 'type in Other' option) in init/bootstrap/scan/conventions" \
+  bash -c "for f in harness-init harness-bootstrap harness-scan harness-conventions; do grep -q '^## How to ask' $C/\$f.md && grep -q 'No \"None\" option in a multiSelect' $C/\$f.md || exit 1; done"
+check "scan/conventions/bootstrap take --unit <name>, matched exactly" \
+  bash -c "for f in harness-scan harness-conventions harness-bootstrap; do grep -q '^argument-hint:.*--unit <name>' $C/\$f.md && grep -q 'Never fuzzy-match' $C/\$f.md || exit 1; done"
+check "cloud: oci is an allowed value (profile, init, registry)" \
+  bash -c "grep -q 'oci' plugins/se-harness/templates/profile.yaml && grep -q 'gcp / oci' $C/harness-init.md && grep -q '\"oci\"' plugins/se-harness/registry/recommendations.json"
+check "graphify runs with GRAPHIFY_BACKEND=none unless the user opted into LLM labels" \
+  bash -c "grep -q 'GRAPHIFY_BACKEND=none' $C/harness-mem-graphify.md && grep -q 'GRAPHIFY_BACKEND=none graphify update' plugins/se-harness/scripts/graphify-update-hook.sh && grep -q 'llm_labels: false' plugins/se-harness/templates/profile.yaml"
+check "no plugin file shows a --config form carrying a Langfuse key" \
+  bash -c "! grep -rn -- '--config LANGFUSE_SECRET_KEY\|--config LANGFUSE_PUBLIC_KEY' plugins/se-harness docs"
+check "bootstrap: port check before a localhost host; Prettier/line-ending blocks; MCP env credentials" \
+  bash -c "f=$C/harness-bootstrap.md; grep -q 'Port check before offering a localhost host' \$f && grep -q '.prettierignore' \$f && grep -q 'text eol=lf' \$f && grep -q 'GITHUB_PERSONAL_ACCESS_TOKEN' \$f"
+check "init/bootstrap: no AI feature means scaffold only, no judge/CI/secret" \
+  bash -c "grep -q 'no AI feature found, recommend \"not yet\"' $C/harness-init.md && grep -q 'No AI feature yet' $C/harness-bootstrap.md"
+check "init: workspace root gets requirements/, approvals/ and the launcher" \
+  bash -c "grep -q 'approvals/.gitkeep. there' $C/harness-init.md && grep -q 'tools/harness/se-harness.sh' $C/harness-init.md"
+check "wiki: MCP-loaded check, bare ATLASSIAN_BASE_URL, pictures, transcript glossary" \
+  bash -c "f=$C/harness-mem-wiki.md; grep -q 'Are the MCP tools loaded in this session' \$f && grep -q 'is the bare site URL' \$f && grep -q 'doc-extract.sh --images' \$f && grep -q 'Domain terms get misheard' \$f"
+check "goal: tracker/branch preflight, story transitions, test issue type, approval and memory commits" \
+  bash -c "f=$C/harness-goal.md; grep -q '### 0c. Tracker and branch readiness' \$f && grep -q 'Keep the story.s status moving' \$f && grep -q 'Test cases need a test issue type' \$f && grep -q 'Then commit the approval yourself' \$f && grep -q 'chore(memory): REQ-NNN session' \$f && grep -q 'close it as finished' \$f"
+check "AGENTS.md template: offer /harness-goal, never stash/switch unasked, scratch data" \
+  bash -c "grep -q 'never build new work on another REQ' plugins/se-harness/templates/AGENTS.md.tmpl && grep -q 'scratch copy of any local data' plugins/se-harness/templates/AGENTS.md.tmpl"
 
 # --- open-source hygiene: files exist and license ships with each plugin ---
 for f in LICENSE plugins/se-harness/LICENSE plugins/se-harness-copilot/LICENSE \

@@ -1065,6 +1065,34 @@ def cmd_status(args) -> int:
 
 # ============================================================================= harness-check (B21)
 
+def _harness_wired() -> bool:
+    """Is se-harness switched on where this directory's sessions run? Claude Code reads project
+    settings from the session's root, which in a mono-repo is the repo root, not the unit; and a
+    plugin enabled in the user's own settings runs everywhere. So look in this directory, each
+    parent up to the git root, and the user settings. Copilot: its hooks or vendored scripts."""
+    if Path(".github/hooks").exists() or Path("tools/harness/gate-check.sh").exists():
+        return True
+
+    def mentions(p: Path) -> bool:
+        try:
+            return p.is_file() and "se-harness" in p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return False
+
+    here = Path.cwd().resolve()
+    for d in (here, *here.parents):
+        if mentions(d / ".claude" / "settings.json") or mentions(d / ".claude" / "settings.local.json"):
+            return True
+        if (d / ".git").exists():
+            break
+    user = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json"
+    try:
+        enabled = json.loads(user.read_text(encoding="utf-8")).get("enabledPlugins", {})
+        return any(k.split("@")[0] == "se-harness" and v is True for k, v in enabled.items())
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def cmd_harness_check(args) -> int:
     """Deterministic checks that the INSTALLED harness actually protects THIS project: its gates run
     against this repo's own .harness/ settings in a throwaway copy. Free; run after /harness-update."""
@@ -1113,11 +1141,9 @@ def cmd_harness_check(args) -> int:
             "file_path": ".harness/requirements/REQ-900.md", "old_string": "status: draft", "new_string": "status: approved"}})
         check("approval: the agent can't flip a REQ to approved", code == 2, f"exit {code}")
 
-    settings = Path(".claude/settings.json")
-    wired = (settings.exists() and "se-harness" in settings.read_text(encoding="utf-8", errors="replace")) \
-        or Path(".github/hooks").exists() or Path("tools/harness/gate-check.sh").exists()
-    check("hooks: the harness is enabled for this project (Claude plugin or Copilot hooks)", wired,
-          "no se-harness entry in .claude/settings.json, no Copilot hooks - gates won't fire")
+    check("hooks: the harness is enabled for this project (Claude plugin or Copilot hooks)", _harness_wired(),
+          "se-harness isn't enabled in .claude/settings.json here, in a parent up to the repo root, or in "
+          "your user settings, and there are no Copilot hooks - gates won't fire")
     agents = Path("AGENTS.md")
     check("AGENTS.md carries the generated harness block", agents.exists() and "se-harness" in
           agents.read_text(encoding="utf-8", errors="replace"), "missing - /harness-sync re-renders it")

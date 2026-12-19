@@ -46,6 +46,19 @@ This command only ingests sources that are actually configured in `workspace.yam
 
 ## Step 3 — Jira, Confluence, SharePoint (MCP-based, live-refetchable)
 
+Before the first source, two checks (a live trial hit both):
+- **Are the MCP tools loaded in this session?** MCP servers start with Claude Code, so a plugin or
+  server added in this session (e.g. by `/harness-bootstrap`) has no tools until a restart, and an
+  Atlassian server also needs its login (`/mcp`). If the Jira/Confluence tools aren't there, say
+  so and ask the user to restart Claude Code (and authenticate with `/mcp`), then re-run this
+  command. Don't quietly switch to the REST API instead; offer it only as the user's choice, using
+  the API token from `.env.harness`.
+- **`ATLASSIAN_BASE_URL` is the bare site URL.** Users paste whatever their browser shows. Before
+  using it, normalize it in memory: keep scheme and host only (`https://<site>.atlassian.net`), drop
+  a trailing `/`, and any path such as `/wiki`, `/wiki/spaces/...`, `/jira/...`, `/browse/KEY-1`.
+  If it changed, tell the user the value you used and offer to fix the line in `.env.harness` (never
+  print the token lines).
+
 For each in scope:
 1. **Staleness, by source**: compare against
    `.harness/memory/wiki/.ingest-manifest.json` at the workspace root (create it, empty, if
@@ -104,9 +117,9 @@ several formats) ask once (AskUserQuestion), never installing anything unasked:
   `.ingest-manifest.json` under `formats: {<ext>: {decision: installed|custom|skipped,
   extractor, decided: <date>}}` so a skipped format is not asked about again on later runs
   (list them in one line at the end; the user can say "reconsider formats" to re-open them).
-- **flagged-ocr** (images) and scanned PDFs (found at extraction time) are **not offered an
-  install** in this version: OCR is out of scope. They are counted and listed in the report so
-  nothing disappears silently.
+- **flagged-ocr** (images) and scanned PDFs (found at extraction time) need no OCR install: you
+  can read images. They are handled in 4d point 2b, with the user's yes; until then they are
+  counted and listed in the report so nothing disappears silently.
 
 ### 4c — User-supplied converter (for locked-down machines or exotic formats)
 Ask for a shell command that writes text/markdown to stdout, with `{in}` as the input path
@@ -125,6 +138,14 @@ built-in files; TAB-separated). Never put a command the user didn't write or app
    (corrupt/encrypted/tool error): report the file and reason, move on · 8 → too large: ask
    before raising `--max-bytes` · 4 → the reader vanished since 4a: back to 4b for that format.
    One bad file never aborts the run.
+   2b. **Pictures** (a live trial lost every screenshot in a .docx and every image-only PDF): for
+   an image, a scanned PDF (exit 7), and any Office file that holds pictures, ask once per run
+   whether to look at the pictures too (they go to the model, as the text does). On yes:
+   `bash tools/harness/doc-extract.sh --images <file> -o <temp dir> --max-images 20`,
+   then read each listed image yourself and fold what it shows (UI states, error messages,
+   diagrams, tables) into the same synthesis, citing `<file>, picture N`. Exit 4 names the missing
+   tool (pdftoppm for a PDF): offer it like 4b, never install unasked. Delete the temp dir
+   afterwards. Describe only what is visible; never guess at text you can't read.
 3. Extracted text is **transient** — not written into the repo or a cache (raw sources stay
    immutable and un-copied; this also keeps confidential NAS content out of git). Synthesize
    into a wiki page at the workspace root. **Spreadsheets and CSVs are not prose**: capture
@@ -150,6 +171,13 @@ built-in files; TAB-separated). Never put a command the user didn't write or app
    fine to ask again on a later run if the user wants to change it.
 5. Transcribe each confirmed video (check `graphify --help` for the current video-pipeline
    flags rather than assuming a specific one). Cache the raw transcript per the step 4 choice.
+   5b. **Domain terms get misheard** (a live trial's transcripts garbled product and ticket names).
+   Before transcribing, build a short glossary from what the workspace already knows: unit and
+   component names in `workspace.yaml`, the Jira project key, wiki page titles in `wiki/index.md`,
+   and domain words in recent REQ titles. If the transcriber takes a vocabulary or initial-prompt
+   option (check its `--help`), pass the glossary. When synthesizing, correct a word to a glossary
+   term only when the match is clear from sound and context; otherwise keep it and mark it
+   `[unclear: "<as heard>"]`. Never invent a name, and list the corrections you made in the report.
 6. Synthesize each transcript into a wiki page at the workspace root with **structured
    sections** — `## Key Takeaways`, `## Important Points`, `## Do's and Don'ts` — populated
    from what the transcript actually supports; omit a section rather than padding it with
@@ -161,7 +189,7 @@ built-in files; TAB-separated). Never put a command the user didn't write or app
 
 Per source: items processed / skipped as unchanged / skipped as not-configured, pages
 created/updated. For NAS documents also a per-extension table: processed · failed (with reason) ·
-skipped by the user's choice · flagged for OCR (scanned PDFs, images) · unsupported. For NAS video specifically, don't just report "done" — name what actually
+skipped by the user's choice · pictures looked at or declined (scanned PDFs, images, embedded screenshots) · unsupported. For NAS video specifically, don't just report "done" — name what actually
 landed: how many pages got a Key Takeaways section, an Important Points section, a Do's/Don'ts
 section, so the user can see what was captured, not just that something ran. Contradictions
 flagged during synthesis get called out explicitly here too, same as `wiki-ingest`'s own rule —

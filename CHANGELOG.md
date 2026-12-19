@@ -37,6 +37,52 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
   now one at a time per unit (commits during a run fold into one more round), rebase replays are
   skipped, and a repo's very first commit is no longer missed (`git diff-tree --root`).
 
+### Fixed — gaps found in a live trial (demo-loan-app)
+- **Intended contract changes no longer need a manual push.** A REQ lists the workspace contracts it
+  means to change under `## Contract changes`; the human's approval fingerprints that list, and
+  `contract-check.sh` lets exactly those through (still naming their consumers). Undeclared changes,
+  or a list edited after approval, still block. The block message says how.
+- **The approval guard no longer blocks read-only looks** such as `ls .harness/approvals 2>/dev/null`:
+  redirects to `/dev/null` and `2>&1` aren't writes. Real writes are still blocked.
+- **Approval commands survive plugin updates.** New `scripts/se-harness.sh` launcher, copied into
+  `tools/harness/` by `/harness-init`, finds the installed plugin itself:
+  `bash tools/harness/se-harness.sh approve-requirement REQ-NNN`. The gate and guard messages point to
+  it, instead of the version-numbered plugin cache path.
+- **`/harness-goal` commits the approval record** (with the REQ) once the human approves, and commits
+  the tier-2 memory log before the PR and at close. The workspace root now gets `.harness/requirements/`
+  and `.harness/approvals/`.
+- **harness-check no longer reports a false "hooks not enabled"** in a mono-repo unit or when the plugin
+  is enabled in the user's own settings: it looks in parent directories up to the repo root and in the
+  user settings.
+- **Graphify never calls an LLM by accident.** Every `graphify` command runs with `GRAPHIFY_BACKEND=none`
+  unless the user opted in (`memory.graphify.llm_labels: true`); a trial sent symbol names to OpenAI
+  only because `OPENAI_API_KEY` was in the shell. The update hook now reads `structural_driver` exactly.
+
+### Changed — from the same trial
+- **Question design**: `/harness-init`, `/harness-bootstrap`, `/harness-scan` and `/harness-conventions`
+  share rules: at most four options, no "None" in a multi-select, no option that means "type in Other",
+  short questions. Bootstrap's install choice is now "recommended set / group by group / skip" instead
+  of one long multi-select.
+- **`--unit <name>`** on `/harness-scan`, `/harness-conventions` and `/harness-bootstrap` runs for one
+  unit from the workspace root, matched exactly (a typo no longer goes through).
+- **`cloud: oci`** (and `cloudflare`) are allowed values.
+- **Bootstrap checks ports** before offering a `localhost` host (Langfuse was offered on the app's own
+  port 3000), keeps a managed `.prettierignore` block for harness files, offers a `.gitattributes`
+  LF block, checks env credentials a plugin's MCP server needs (`GITHUB_PERSONAL_ACCESS_TOKEN`), and
+  never shows a `--config` form carrying a Langfuse key.
+- **No AI feature, no eval machinery**: init recommends "not yet" for product evals, and a scaffold with
+  no AI feature gets no judge, adapter, CI workflow, dependency or secret.
+- **`/harness-mem-wiki`** checks the MCP tools are loaded (restart and `/mcp` after adding a server),
+  normalizes `ATLASSIAN_BASE_URL` to the bare site URL, looks at pictures (embedded `.docx` screenshots,
+  scanned PDFs, images) with the new `doc-extract.sh --images`, and corrects misheard domain terms in
+  transcripts against a glossary.
+- **`/harness-goal`**: a new preflight 0c checks tracker login and the branch base (default branch, no
+  silent stash or switch, unpushed commits on the default branch called out); a finished but still-open
+  run is offered to close; Jira stories move To Do → In Progress → In Review → Done; test cases need an
+  XRay/Zephyr type or the user's say-so for plain Tasks.
+- **AGENTS.md** asks agents to offer `/harness-goal` for non-trivial work without a REQ, never stash or
+  switch branches unasked, and run apps against a scratch copy of local data.
+
 ## [1.5.1] — 2026-12-18
 
 ### Added

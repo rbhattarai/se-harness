@@ -1,6 +1,6 @@
 ---
 description: Capture this repo's coding conventions and internal-library usage as per-area convention docs (angular, dotnet, e2e-playwright, db, ...) the agents load before writing code. Detect → draft → confirm each rule → write. Re-runnable; flags stale docs.
-argument-hint: [area ...] [--refresh] [--export-copilot]
+argument-hint: [area ...] [--refresh] [--export-copilot] [--unit <name>]
 ---
 
 # /harness-conventions — turn "how we write code here" into enforced, scoped rules
@@ -17,6 +17,32 @@ standard: where the code is inconsistent, ask which one is the standard.
 `$ARGUMENTS`: area names to limit the run (e.g. `angular e2e-playwright`); `--refresh` re-checks
 existing docs for staleness and proposes diffs instead of redrafting; `--export-copilot` also
 runs Step 6.
+
+## How to ask (every question in this command)
+AskUserQuestion shows at most **four options** plus its own automatic **Other**. Live trials hit
+each of these, so:
+- **Never more than four options.** Split by group or ask a follow-up; never drop a real choice
+  to make room.
+- **No option that means "type in Other"** (e.g. "Add or reword (type in Other)"): Other already
+  is that. Say in the question text what to type there.
+- **No "None" option in a multiSelect**: it can be ticked together with real choices. Selecting
+  nothing means none; say so in the question text.
+- **Short questions.** One or two sentences. Put evidence, tables and long descriptions in your
+  message before the question, and keep each option's description to one line.
+
+## `--unit <name>` — run for one unit from the workspace root
+Lets a session opened at a workspace or mono-repo root run this command for one unit, without
+the user typing `! cd <unit>` first. Resolve it before Step 0:
+1. Find `workspace.yaml` here (or in `..`). Match `<name>` **exactly** against each unit's `name`
+   or `path` (a trailing `/` ignored). Never fuzzy-match: a live trial typed `loan-app` for
+   `loan-webapp` and it went through. No exact match → list the units (name → path) and ask which
+   one, or stop.
+2. A unit with `repo:` and no `path:` (multi-repo) resolves to its clone directory; if it isn't
+   cloned, say so and stop.
+3. Run every step for that unit: read and write its `.harness/`, `AGENTS.md`/`CLAUDE.md` and other
+   files under its directory, and start each shell command with `cd "<unit-dir>" && …` (a
+   session's working directory isn't the unit's). Say once which unit you are working on.
+4. Without `--unit`, behaviour is unchanged.
 
 ## Step 0 — Guard
 Needs `.harness/profile.yaml` (else: run `/harness-init` first, stop). At a **workspace root**

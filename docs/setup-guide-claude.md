@@ -320,7 +320,8 @@ claude plugin install langfuse-observability@langfuse-observability --config LAN
 Then enter the keys yourself with `/plugin configure langfuse-observability@langfuse-observability` (the plugin keeps the
 secret key in your OS keychain) and restart Claude Code. Needs `uv` on PATH, or Python 3.10+. The URL variable is
 `LANGFUSE_BASE_URL` (default: Langfuse Cloud EU); a self-hosted instance is plain `http://localhost:3000` unless you put
-TLS in front of it. Avoid `--config LANGFUSE_SECRET_KEY=…` — it lands in shell history. The keys are **not** read from
+TLS in front of it (and isn't already taken by your app: bootstrap checks). Keys go in only through `/plugin configure`,
+never on a command line, where they land in shell history. The keys are **not** read from
 `.env.harness` on this surface.
 
 **Dash0 (hosted).** `/harness-bootstrap --reconfigure observability` → Dash0 runs

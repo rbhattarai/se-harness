@@ -30,6 +30,12 @@ PRDs/decisions (wiki pages), prior attempts (session log). Cite sources as [[wik
 ## Out of scope
 - <explicitly excluded items surfaced during grilling>
 
+## Contract changes
+<Only for a workspace: the workspace.yaml contracts this REQ deliberately changes, one per line, by
+name or file (e.g. `- loan-api (loan-webapp/openapi.yaml)`). Approval covers this list, and
+contract-check.sh lets a push through for exactly these, still naming their consumers. Delete the
+section when no contract changes; an undeclared contract change still blocks the push.>
+
 ## Impact
 <Blast radius: services/modules touched, contracts affected (check workspace provides/consumes),
 migration or config changes needed.>

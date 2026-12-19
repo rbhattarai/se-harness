@@ -96,6 +96,16 @@ Never install or run Graphify for a unit that didn't choose it:
 Process units sequentially; report progress as you go. A failure in one unit is reported and
 skipped — it never aborts the remaining units.
 
+**No LLM unless the user opted in.** Graphify picks an LLM backend by itself when it finds a key in
+the environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, …). In a live trial it
+started sending symbol names to OpenAI for labelling only because the user's shell happened to have
+`OPENAI_API_KEY` set. So prefix **every** `graphify` command in this workflow with
+`GRAPHIFY_BACKEND=none` (Graphify's own switch that disables every LLM backend): labels then come
+from Graphify's deterministic hub-based names, and from you (point 7). Leave the prefix off only
+when the unit's `profile.yaml` has `memory.graphify.llm_labels: true`, which is set only after the
+user, told that symbol and file names leave the machine and which provider their key points at,
+says yes. Never ask that by default.
+
 For each unit:
 
 1. Confirm it's a git worktree and check its current branch/status. Never switch branches,

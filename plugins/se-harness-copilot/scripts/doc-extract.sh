@@ -9,6 +9,7 @@
 #   doc-extract.sh --extract <file> [--extractor ID] [--max-chars N] [--max-bytes N] [--registry-extra DIR] [-o OUT]
 #   doc-extract.sh --tool-status <extractor-id> [--registry-extra DIR]    # prints ready|missing
 #   doc-extract.sh --install-cmd <extractor-id> [--registry-extra DIR]    # prints the install text
+#   doc-extract.sh --images <file> -o <dir> [--max-images N]               # pictures to look at
 #
 # --registry-extra DIR: optional {formats,extractors}.tsv whose rows are consulted BEFORE the
 #   built-in ones (how a project adds a format or its own converter command).
@@ -26,6 +27,14 @@
 #   6 extraction failed (corrupt/encrypted/tool error) · 7 flagged: image, or a PDF with almost
 #   no text (scanned — needs OCR; nothing written) · 8 file larger than --max-bytes
 #   (--max-chars truncates the output with a marker line instead; exit 0)
+#
+# --images gets the pictures out of a file so the agent can look at them itself (it reads images;
+#   nothing is OCR-installed): an image file is listed as is; an Office/OpenDocument file's
+#   embedded pictures (screenshots in a .docx, slides' images) are unpacked into <dir>; a PDF's pages
+#   are rendered to PNG with pdftoppm (poppler) when it is installed. Prints one usable path per
+#   line (png/jpg/jpeg/gif/webp; others such as emf/wmf/tif are counted on stderr, not listed),
+#   at most --max-images (default 20). exit: 0 ok · 1 usage · 4 tool missing (unzip, or pdftoppm
+#   for a PDF; message says how to get it) · 5 no usable pictures / format has none
 
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -34,7 +43,7 @@ EXTRA=""
 
 die() { echo "$*" >&2; exit 1; }
 
-MODE=""; SKIP=""; FILE=""; FORCE_EXT=""; MAXC=0; MAXB=0; OUT=""; ARG1=""; DIRS=()
+MODE=""; SKIP=""; FILE=""; FORCE_EXT=""; MAXC=0; MAXB=0; MAXI=20; OUT=""; ARG1=""; DIRS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --inventory) MODE=inv; shift ;;
@@ -45,13 +54,15 @@ while [ $# -gt 0 ]; do
     --extractor) FORCE_EXT="${2:?id}"; shift 2 ;;
     --max-chars) MAXC="${2:?n}"; shift 2 ;;
     --max-bytes) MAXB="${2:?n}"; shift 2 ;;
+    --images) MODE=img; FILE="${2:?--images needs a file}"; shift 2 ;;
+    --max-images) MAXI="${2:?n}"; shift 2 ;;
     --registry-extra) EXTRA="${2:?dir}"; shift 2 ;;
     -o) OUT="${2:?path}"; shift 2 ;;
     -*) die "unknown option: $1" ;;
     *) DIRS+=("$1"); shift ;;
   esac
 done
-[ -n "$MODE" ] || die "usage: doc-extract.sh --inventory|--extract|--tool-status|--install-cmd (see header)"
+[ -n "$MODE" ] || die "usage: doc-extract.sh --inventory|--extract|--images|--tool-status|--install-cmd (see header)"
 
 reg_files() { # $1 = formats|extractors → existing registry files, extra first
   local f
@@ -125,6 +136,34 @@ case "$MODE" in
       printf 'FORMAT\t%s\t%s\t%s\t%s\t%s\n' "$e" "$cnt" "$bytes" "$st" "$x"
     done
     rm -f "$TMP"
+    exit 0 ;;
+
+  img)
+    [ -f "$FILE" ] || die "file not found: $FILE"
+    [ -n "$OUT" ] || die "--images needs -o <dir>"
+    case "$MAXI" in ''|*[!0-9]*) die "--max-images needs a number" ;; esac
+    mkdir -p "$OUT" || die "cannot create $OUT"
+    e=$(ext_of "$FILE")
+    usable() { case "$(ext_of "$1")" in png|jpg|jpeg|gif|webp) return 0 ;; esac; return 1; }
+    case "$e" in
+      png|jpg|jpeg|gif|webp) printf '%s\n' "$FILE"; exit 0 ;;
+      docx|docm|pptx|pptm|xlsx|xlsm|odt|odp|ods)
+        command -v unzip >/dev/null 2>&1 || {
+          echo "needs unzip to unpack .$e (Git for Windows ships it; macOS has it; apt install unzip)" >&2; exit 4; }
+        unzip -o -qq -j "$FILE" 'word/media/*' 'ppt/media/*' 'xl/media/*' 'Pictures/*' -d "$OUT" >/dev/null 2>&1 ;;
+      pdf)
+        command -v pdftoppm >/dev/null 2>&1 || {
+          echo "needs pdftoppm (poppler) to render a PDF's pages: winget install oschwartz10612.Poppler | brew install poppler | apt install poppler-utils" >&2; exit 4; }
+        pdftoppm -png -r 110 -f 1 -l "$MAXI" "$FILE" "$OUT/page" 2>/dev/null \
+          || { echo "pdftoppm could not render $FILE (encrypted or corrupt?)" >&2; exit 6; } ;;
+      *) echo "no pictures to get from .$e" >&2; exit 5 ;;
+    esac
+    n=0; skipped=0
+    while IFS= read -r p; do
+      if usable "$p" && [ "$n" -lt "$MAXI" ]; then printf '%s\n' "$p"; n=$((n + 1)); else skipped=$((skipped + 1)); fi
+    done < <(find "$OUT" -maxdepth 1 -type f | { sort -V 2>/dev/null || LC_ALL=C sort; })
+    [ "$skipped" -gt 0 ] && echo "skipped $skipped picture(s): over --max-images $MAXI, or a format the agent can't view (emf/wmf/tif/...)" >&2
+    [ "$n" -gt 0 ] || { echo "no usable pictures in $FILE" >&2; exit 5; }
     exit 0 ;;
 
   ext)

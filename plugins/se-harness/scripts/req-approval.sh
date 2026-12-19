@@ -13,6 +13,8 @@
 #     approved_at: <UTC ISO-8601>
 #
 # The fingerprint covers the parts a human approves — Refined requirement, Acceptance criteria,
+# Contract changes (the workspace.yaml contracts this REQ means to change; contract-check.sh lets
+# exactly those through),
 # Out of scope (+ the linked spec files: the OpenSpec proposal/specs when the REQ points at a change,
 # the EGM design doc when it names one — see req_linked_files) — not frontmatter
 # or Context/Impact, which later steps legitimately fill in (story keys, consumer tasks). Change an
@@ -59,7 +61,7 @@ _req_approved_text() {
   body=$(awk '/^---\r?$/ && n < 2 { n++; next } n >= 2' "$f" | tr -d '\r' | sed -E 's/[[:space:]]+$//; s/^([[:space:]]*[-*] )\[[xX]\]/\1[ ]/')
   local sections
   sections=$(printf '%s\n' "$body" | awk '
-    /^## / { keep = ($0 ~ /^## (Refined requirement|Acceptance criteria|Out of scope)[[:space:]]*$/) }
+    /^## / { keep = ($0 ~ /^## (Refined requirement|Acceptance criteria|Out of scope|Contract changes)[[:space:]]*$/) }
     keep')
   if [ -n "$sections" ]; then printf '%s\n' "$sections"; else printf '%s\n' "$body"; fi
   local egm; egm=$(req_field egm_design "$f")

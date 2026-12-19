@@ -25,7 +25,15 @@ TOOL=""; CMD=""; FILES=""; NEW=""
 hook_parse TOOL=tool_name,toolName CMD=command 'FILES*=file_path,path,filePath,notebook_path' \
            'NEW*=content,new_string,file_text,new_str,newString,new_source'
 
-APPROVE_CMD="bash $(cd "$HERE" && pwd)/approve-requirement.sh"
+# The command a human runs. A project with the stable launcher gets that (the plugin cache path
+# carries the plugin version and stops existing after an update); else the absolute path.
+if [ -f tools/harness/se-harness.sh ]; then
+  APPROVE_CMD="bash tools/harness/se-harness.sh approve-requirement"
+  EVAL_APPROVE_CMD="bash tools/harness/se-harness.sh approve-eval-change"
+else
+  APPROVE_CMD="bash $(cd "$HERE" && pwd)/approve-requirement.sh"
+  EVAL_APPROVE_CMD="bash $(cd "$HERE" && pwd)/approve-eval-change.sh"
+fi
 block() {
   hook_log approval-guard block "$1" "${2:-}"
   echo "BLOCKED by se-harness: only a human can approve a requirement ($1)." >&2
@@ -64,16 +72,19 @@ if printf '%s' "$CMD" | grep -q 'approve-eval-change'; then
   if ! printf '%s' "$CMD" | grep -qE 'approve-eval-change(\.sh)?["'\'']?[[:space:]]+status([[:space:]]|$|[;&|])'; then
     hook_log approval-guard block "agent ran approve-eval-change" "$CMD"
     echo "BLOCKED by se-harness: only a human can approve an eval rubric or an improvement candidate." >&2
-    echo "Show the user what changed and ask them to run, in their own terminal: bash $(cd "$HERE" && pwd)/approve-eval-change.sh rubric <feature> | candidate <id>" >&2
+    echo "Show the user what changed and ask them to run, in their own terminal: $EVAL_APPROVE_CMD rubric <feature> | candidate <id>" >&2
     exit 2
   fi
 fi
 # Portable word boundaries (BSD grep has no \b): a writer program, a redirect, or an in-place edit.
 WRITES='(>|(^|[^[:alnum:]_.-])(tee|rm|mv|cp|touch|mkdir|ln|install|dd|perl|python[0-9.]*|node|ruby|truncate)([^[:alnum:]_.-]|$)|sed[[:space:]]+(-[a-zA-Z]*i|--in-place)|git[[:space:]]+(rm|mv|checkout|restore|reset|stash))'
+# Redirects that write nothing (`2>/dev/null`, `>/dev/null`, `2>&1`, `>&2`) are not writes: a
+# read-only look such as `ls .harness/approvals 2>/dev/null` must not be blocked.
+CMD_W=$(printf '%s' "$CMD" | sed -E 's#[0-9]*>>?[[:space:]]*/dev/null##g; s#[0-9]*>&[0-9]##g; s#&>[[:space:]]*/dev/null##g')
 if printf '%s' "$CMD" | grep -q '\.harness/approvals'; then
-  printf '%s' "$CMD" | grep -qE "$WRITES" && block "shell write to .harness/approvals" "$CMD"
+  printf '%s' "$CMD_W" | grep -qE "$WRITES" && block "shell write to .harness/approvals" "$CMD"
 fi
 if printf '%s' "$CMD" | grep -qE 'REQ-[0-9]+|requirements/' && printf '%s' "$CMD" | grep -qiE 'status:[[:space:]]*"?approved'; then
-  printf '%s' "$CMD" | grep -qE "$WRITES" && block "shell edit setting status: approved" "$CMD"
+  printf '%s' "$CMD_W" | grep -qE "$WRITES" && block "shell edit setting status: approved" "$CMD"
 fi
 exit 0

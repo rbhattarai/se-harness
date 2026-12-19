@@ -9,6 +9,18 @@ Set up the se-harness around the current repository. Interview the user, then ge
 per-project artifacts. **Idempotent**: re-running updates only generated content, never
 hand-written files.
 
+## How to ask (every question in this command)
+AskUserQuestion shows at most **four options** plus its own automatic **Other**. Live trials hit
+each of these, so:
+- **Never more than four options.** Split by group or ask a follow-up; never drop a real choice
+  to make room.
+- **No option that means "type in Other"** (e.g. "Add or reword (type in Other)"): Other already
+  is that. Say in the question text what to type there.
+- **No "None" option in a multiSelect**: it can be ticked together with real choices. Selecting
+  nothing means none; say so in the question text.
+- **Short questions.** One or two sentences. Put evidence, tables and long descriptions in your
+  message before the question, and keep each option's description to one line.
+
 ## Step 0 — Guard
 If `.harness/profile.yaml` already exists and `$ARGUMENTS` does not contain `--update`:
 show the existing profile summary and ask whether to update it or abort. Never silently
@@ -123,7 +135,11 @@ workspace and that you'll report progress as you go.
    for decisions that span the whole product, starting with the choices just made. Create
    `.harness/memory/{MEMORY.md,SCRATCHPAD.md,daily/.gitkeep,wiki/index.md,wiki/log.md}` at the
    workspace root, same templates as Step 7 point 4, and log today's methodology/
-   structural-memory/org decisions as the first daily entry.
+   structural-memory/org decisions as the first daily entry. Also create
+   `.harness/requirements/.gitkeep` and `.harness/approvals/.gitkeep` there, and copy
+   `tools/harness/se-harness.sh` to `tools/harness/se-harness.sh` (skip on Copilot):
+   `/harness-goal` run from the workspace root, the usual place for a goal that spans units,
+   writes its REQ and the human's approval record at the root.
    **Workspace-root `.env.harness`**: org-wide credentials (Jira/Confluence, GitHub, SharePoint,
    NAS) live here, once for the whole workspace, never in a unit. Copy
    `tools/harness/templates/env.harness.workspace.example` to `.env.harness` at the
@@ -261,7 +277,7 @@ Ask only what wasn't detected and isn't already inherited. Cover:
    offer presets first — `Python (FastAPI + Postgres)`, `Node + React (Express/Postgres/Redis)`,
    `Node + Angular`, `Other (specify)` — then confirm databases/messaging/devops details.
 3. **DevOps + cloud**: CI system, container approach (default docker-compose), cloud target
-   (aws / azure / gcp / vercel / none-yet).
+   (aws / azure / gcp / oci / vercel / cloudflare / none-yet).
 4. **Non-code sources** (workspace-scoped by default): Jira project key, Confluence space keys,
    SharePoint sites, NAS document paths, NAS video paths (each optional — record ""/`[]` when
    not used). Recording a path here doesn't ingest anything — `/harness-mem-wiki` is what
@@ -290,8 +306,11 @@ None of these are required — record empty lists if the org has none; don't nag
 4. **Guardrails** (optional, off by default) — policy on what the agent should and shouldn't help
    with. Read `tools/harness/templates/guardrails.preset.txt` (`id | label | rule` per line)
    and ask in two steps: (a) AskUserQuestion, multiSelect, one option per preset line using its label
-   (the ones marked "(recommended)" first) plus **None — no guardrails**; (b) then ask whether to
-   **add rules of their own** (free text, one per line) or **reword** any selected rule. Write the final
+   (the ones marked "(recommended)" first; at most four, so split into two questions if the preset
+   has more), with **no "None" option**: the question text says "Select none for no guardrails";
+   (b) only if they selected any, ask once whether to keep them as they are (one option, recommended)
+   or change them, with the question text saying "To add or reword a rule, type it in Other". Never
+   offer an option that itself says "type in Other". Write the final
    rule texts to `org.guardrails`, one rule per line. The rule text carries deliberate carve-outs
    (business-domain questions, authorized security work) — if the user rewrites a rule, don't
    silently strengthen or weaken it. Never invent guardrails and never infer them from the code. Say
@@ -370,16 +389,25 @@ scopes:
    every project, AI or not. Default: on.
 2. **Product evals** — golden cases and rubrics for the project's **own** AI features (a chatbot,
    RAG answer, classifier, agent). **Recommend** them when Step 4 or `/harness-scan` found AI
-   features (an LLM SDK that is actually called); **offer** them otherwise, for a feature not built
-   yet. The built-in runner (`scripts/eval-run.sh`, Python stdlib only) is always the base: it owns
-   the REQ gate, the human approval of rubrics, the budget cap and the judge policy.
+   features (an LLM SDK that is actually called). With **no AI feature found, recommend "not yet"**
+   (a live trial on an app with no AI feature got a gpt-5 judge, eval CI, a dev dependency and an
+   `OPENAI_API_KEY` repo secret it had no use for). The built-in runner (`scripts/eval-run.sh`,
+   Python stdlib only) is always the base: it owns the REQ gate, the human approval of rubrics, the
+   budget cap and the judge policy.
 
 Then ask (one AskUserQuestion batch, `multiSelect` on adapters):
 - **Product evals**: now / not yet (`deferred`, `/harness-sync` asks again) / no thanks (`declined`).
+  The recommended option is "now" only when an AI feature was found, else "not yet". If the user
+  picks "now" with no AI feature, it still records `configured`, and bootstrap sets up only the
+  runner and an empty `evals/` (no judge, adapter, dependency, CI workflow or secret) while
+  `evals.ai_features` is empty. Skip the adapter and judge questions in that case.
 - **Adapters** (optional, any number, on top of the built-in runner) — summarise each from
   `evals.adapters.<name>.label` and `suits` in `tools/harness/registry/recommendations.json`:
   promptfoo, DeepEval, Arize Phoenix (or the hosted Arize AX), Langfuse datasets (suggest it when
-  `observability.provider` is langfuse), Braintrust. None is a fine answer.
+  `observability.provider` is langfuse), Braintrust. Ask this only when product evals are "now".
+  It is a multiSelect with no "None" option: the question text says "Select none to use only the
+  built-in runner". Five adapters don't fit in four options: offer the four that suit the stack and
+  name the fifth in the question text as something to type in Other.
 - **Judge** (only when product evals are chosen): which provider and model grades the outputs.
   State the rule from `evals.judge_policy`: the judge must come from a **different model family**
   than the feature it grades (e.g. a GPT or Gemini judge for a Claude feature, or a Claude judge for
@@ -422,7 +450,13 @@ Order matters; use the exact mechanics below.
    .harness/memory/wiki/log.md      (from tools/harness/templates/memory/wiki-log.md)
    .harness/requirements/           (empty dir, .gitkeep)
    .harness/approvals/              (empty dir, .gitkeep — approve-requirement.sh writes here, humans only)
+   tools/harness/se-harness.sh      (copy of tools/harness/se-harness.sh; skip on Copilot, whose
+                                     tools/harness/ already holds it)
    ```
+   `se-harness.sh` is the stable way a human runs an approval from their own terminal
+   (`bash tools/harness/se-harness.sh approve-requirement REQ-NNN`): it finds the installed plugin
+   itself, so the command survives plugin updates. The plugin cache path carries the version
+   (`.../se-harness/1.5.0/scripts/...`) and breaks after the next update.
 5. **`.harness/org-rules.txt`** — one line per banned pair from the org answers:
    `banned:<never>:use <use> (<reason>)`. Empty file if none (the org-validate hook no-ops).
 6. **AGENTS.md and CLAUDE.md** — render the *inner* content of

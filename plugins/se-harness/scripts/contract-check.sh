@@ -74,12 +74,43 @@ CHANGED=$(
 )
 [ -n "$CHANGED" ] || exit 0
 
+# Intended changes: a contract the push's approved REQ lists under "## Contract changes" (by name
+# or file) is let through. The human's approval fingerprints that section, so the agent can't add
+# to the list afterwards without making the approval stale. Needs req-approval.sh beside this
+# script; without it every contract change blocks, as before.
+DECLARED=""
+HERE="${HERE:-$(dirname "${BASH_SOURCE[0]}")}"
+if [ -f "$HERE/req-approval.sh" ]; then
+  # shellcheck source=req-approval.sh
+  . "$HERE/req-approval.sh"
+  for rid in $(gate_scope_reqs); do
+    rf=".harness/requirements/$rid.md"
+    [ -f "$rf" ] && [ "$(approval_state "$rf" 2>/dev/null)" = ok ] || continue
+    sec=$(awk '/^## / { k = ($0 ~ /^## Contract changes[[:space:]]*$/); next } k && /^[[:space:]]*[-*][[:space:]]/' "$rf" | tr -d '\r')
+    [ -n "$sec" ] && DECLARED="$DECLARED$(printf '%s\n' "$sec" | sed "s/^/$rid	/")
+"
+  done
+fi
+declared_by() {   # declared_by <name> <file> -> the REQ id that lists it, if any
+  printf '%s' "$DECLARED" | awk -F'\t' -v n="$1" -v f="$2" '
+    function has(s, w,   i, b, a) { i = index(s, w); if (!i || w == "") return 0
+      b = substr(s, i - 1, 1); a = substr(s, i + length(w), 1)
+      return (i == 1 || b !~ /[[:alnum:]_.\/-]/) && (a == "" || a !~ /[[:alnum:]_.\/-]/) }
+    has($2, n) || has($2, f) { print $1; exit }'
+}
+
 # Parse the contracts: section (strict stanza shape — see templates/workspace.yaml).
 # Emits: name|file|provider|consumers
 IMPACT=0
 while IFS='|' read -r cname cfile cprovider cconsumers; do
   [ -n "$cfile" ] || continue
   if printf '%s\n' "$CHANGED" | grep -qxF "$cfile"; then
+    by=$(declared_by "$cname" "$cfile")
+    if [ -n "$by" ]; then
+      echo "se-harness contract-check: contract '$cname' ($cfile) changed, as approved $by declares." >&2
+      echo "  consumers: ${cconsumers:-none declared} — list them in the PR and link their tasks to $by." >&2
+      continue
+    fi
     IMPACT=1
     echo "se-harness contract-check: contract '$cname' ($cfile) changed." >&2
     echo "  provider:  ${cprovider:-unknown}" >&2
@@ -100,6 +131,8 @@ $(awk '
 EOF
 
 if [ "$IMPACT" -eq 1 ]; then
+  echo "  If this change is intended: list the contract under '## Contract changes' in the REQ, show" >&2
+  echo "  the user, and have them re-run approve-requirement.sh for it; then push again." >&2
   declare -F hook_log >/dev/null && hook_log contract-check block "contract changed" "${CMD:-${TOOL:-standalone}}"
   exit 2
 fi

@@ -108,7 +108,8 @@ Check once per project; each is opt-in and idempotent:
 1. **Approval records.** `bash tools/harness/approve-requirement.sh status` — any REQ
    that is `approved`/`in-progress` with `no-record` was approved under the old frontmatter-only rule
    and **now blocks push/PR/deploy**. Tell the user, and ask them to run, in their own terminal (you
-   must not — approval-guard.sh blocks it): `bash <absolute path>/approve-requirement.sh adopt`. It
+   must not — approval-guard.sh blocks it): `bash tools/harness/se-harness.sh approve-requirement adopt`
+   (copy `tools/harness/se-harness.sh` to `tools/harness/` first if it isn't there). It
    shows each such REQ and records their approval of it as it stands.
 2. **Permission rules.** Offer to merge `tools/harness/templates/claude-settings.json`'s
    `permissions.ask` / `permissions.deny` into `.claude/settings.json` (same merge rules as

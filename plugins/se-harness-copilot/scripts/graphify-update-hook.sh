@@ -57,7 +57,7 @@ fi
 # first build is /harness-mem-graphify's job).
 unit_ready() {
   [ -f "$1/.harness/profile.yaml" ] || return 1
-  grep -A2 '^memory:' "$1/.harness/profile.yaml" 2>/dev/null | grep -qi 'graphify' || return 1
+  grep -qiE "^[[:space:]]+structural_driver:[[:space:]]*[\"']?graphify" "$1/.harness/profile.yaml" 2>/dev/null || return 1
   [ -f "$1/graphify-out/graph.json" ] || return 1
 }
 
@@ -75,7 +75,7 @@ refresh() {
       exit 0
     fi
     # shellcheck disable=SC2016  # $1 is expanded by the inner sh, on purpose
-    nohup sh -c 'while :; do rm -f "$1/pending"; graphify update . --no-cluster; [ -f "$1/pending" ] || break; done; rm -rf "$1"' sh "$lock" >/dev/null 2>&1 &
+    nohup sh -c 'while :; do rm -f "$1/pending"; GRAPHIFY_BACKEND=none graphify update . --no-cluster; [ -f "$1/pending" ] || break; done; rm -rf "$1"' sh "$lock" >/dev/null 2>&1 &
   ) >/dev/null 2>&1
 }
 
