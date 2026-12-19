@@ -345,9 +345,12 @@ new and has not yet been run end to end on a real project. Spec Kit and BMAD hav
 
 ## Status
 
-**[v1.5.0](https://github.com/rbhattarai/se-harness/releases/tag/v1.5.0)** is the current
-release: sixteen commands, a 13-agent roster, a 543-test suite in CI, and a separate local eval suite
-(below). v1.5.0 added **AI evals for the projects the harness sets up** (`/harness-eval`,
+**[v1.5.1](https://github.com/rbhattarai/se-harness/releases/tag/v1.5.1)** is the current
+release: seventeen commands, a 13-agent roster, a 562-test suite in CI, and a separate local eval suite
+(below). v1.5.1 added **EGM** ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model))
+as a methodology `/harness-goal` delegates to: an EGM design doc drafted from the grilled goal, a
+fresh-context goldfish review before Gate 1, an approval that fingerprints the design, and EGM's drift
+report on the merged code (`/harness-methodology-egm` handles setup). v1.5.0 added **AI evals for the projects the harness sets up** (`/harness-eval`,
 `/harness-eval-improve`, a different-family judge and a $15 budget cap; see [docs/ai-evals/](./docs/ai-evals/README.md)),
 **human-only requirement approval** with scoped gates, a stronger command classifier, run state and a decision log,
 and **shell lint** for projects (shellcheck, falling back to `bash -n` with a notice when it can't be installed).

@@ -7,6 +7,8 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
 
 ## [Unreleased]
 
+## [1.5.1] — 2026-12-18
+
 ### Added
 - **EGM methodology** — [Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model) is now a
   fifth methodology choice (`methodology: egm`) in `/harness-init`, `/harness-bootstrap --reconfigure methodology`,
