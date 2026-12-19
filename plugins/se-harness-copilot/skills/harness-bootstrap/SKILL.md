@@ -283,9 +283,9 @@ connection.
 3. **Graphify selected and installed this run**: the post-commit update hook is part of the
    Graphify setup, not a leftover "optional" item for the end report. Ask about it in the same
    confirmation as the `/harness-mem-graphify` hand-off, recommended. On yes, wire it with
-   `/harness-mem-graphify`'s **"Post-commit update hook"** section, which has the exact files
-   and settings, including a mono-repo root where sessions usually start. It only runs the cheap
-   incremental `graphify update . --no-cluster` after a commit, in the background. It is opt-in
+   `/harness-mem-graphify`'s **"Post-commit update hook"** section, which has the exact steps.
+   It is a git `post-commit` hook, so it sees the user's own commits as well as the agent's, and
+   it only runs the cheap incremental `graphify update . --no-cluster`, in the background. It is opt-in
    per repo (ECC "composable" doctrine), never bundled into the plugin's own global hooks.json.
    Say plainly that it keeps each unit's graph fresh but not the merged workspace graph: that
    still needs `/harness-mem-graphify` with no `repo_name`.

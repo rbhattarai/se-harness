@@ -876,6 +876,33 @@ GH_R_ECHO=$(gh_run "$GH_FIX/repo" 'echo git commit')
 check "graphify hook at a mono-repo root refreshes only the touched units listed in units[].path" test "$GH_R_ROOT" = 'app-b update . --no-cluster'
 check "graphify hook inside a unit still refreshes that unit" test "$GH_R_UNIT" = 'app-a update . --no-cluster'
 check "graphify hook ignores a command that only mentions git commit" test -z "$GH_R_ECHO"
+# The git post-commit hook: sees every commit, the user's own included.
+GH_INST="$(pwd)/plugins/se-harness/scripts/install-graphify-git-hook.sh"
+GH_NOVENDOR=$(cd "$GH_FIX/repo" && bash "$GH_INST" >/dev/null 2>&1; echo $?)
+mkdir -p "$GH_FIX/repo/tools/harness" && cp plugins/se-harness/scripts/graphify-update-hook.sh plugins/se-harness/scripts/hook-input.sh plugins/se-harness/scripts/irreversible-cmd.sh "$GH_FIX/repo/tools/harness/"
+GH_INST1=$(cd "$GH_FIX/repo" && bash "$GH_INST")
+GH_INST2=$(cd "$GH_FIX/repo" && bash "$GH_INST")
+rm -f "$GH_FIX/calls.log"
+( cd "$GH_FIX/repo" && echo z >> app-a/f.ts && PATH="$GH_FIX/bin:$PATH" git commit -qam user-commit ) >/dev/null 2>&1
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$GH_FIX/calls.log" ] && break; sleep 0.3; done
+GH_R_GIT=$(cat "$GH_FIX/calls.log" 2>/dev/null)
+GH_R_AGENT=$(gh_run "$GH_FIX/repo" 'git commit -m x')
+check "graphify git hook installer refuses until graphify-update-hook.sh is vendored" test "$GH_NOVENDOR" = 1
+check "graphify git hook installer installs once and is idempotent" bash -c "case '$GH_INST1' in installed:*) ;; *) exit 1;; esac; case '$GH_INST2' in 'already installed'*) ;; *) exit 1;; esac; [ \$(grep -c 'se-harness graphify update' '$GH_FIX/repo/.git/hooks/post-commit') = 3 ]"
+check "graphify git hook refreshes the touched unit on a plain terminal commit" test "$GH_R_GIT" = 'app-a update . --no-cluster'
+check "graphify agent hook stands down when the git hook is installed (no double run)" test -z "$GH_R_AGENT"
+GI=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
+( cd "$GI" && git init -q && mkdir -p tools/harness && cp "$GH_HOOK" tools/harness/ \
+  && printf '#!/bin/bash\necho mine\nexit 0\n' > .git/hooks/post-commit && cp .git/hooks/post-commit "$GI/orig" ) >/dev/null 2>&1
+GI_ADD=$(cd "$GI" && bash "$GH_INST" >/dev/null 2>&1; sed -n '1p;5,$p' .git/hooks/post-commit)
+GI_DEL=$(cd "$GI" && bash "$GH_INST" --uninstall >/dev/null 2>&1; cmp -s .git/hooks/post-commit "$GI/orig" && echo same)
+GI_PY=$(cd "$GI" && printf '#!/usr/bin/env python3\nprint(1)\n' > .git/hooks/post-commit && bash "$GH_INST" >/dev/null 2>&1; echo "$? $(grep -c 'se-harness' .git/hooks/post-commit)")
+check "graphify git hook installer keeps the user's own hook, block right after the shebang" test "$GI_ADD" = "$(printf '#!/bin/bash\necho mine\nexit 0')"
+check "graphify git hook --uninstall gives back the user's hook byte for byte" test "$GI_DEL" = same
+check "graphify git hook installer leaves a non-shell hook alone (exit 2)" test "$GI_PY" = '2 0'
+rm -rf "$GI"
+check "mem-graphify: the update hook is a git post-commit hook, agent hook only as fallback" \
+  bash -c "f=plugins/se-harness/commands/harness-mem-graphify.md; grep -q 'install-graphify-git-hook.sh' \$f && grep -q 'Agent fallback (only if the user declines the git hook)' \$f && ! grep -q 'commits made in the user.s own terminal aren.t seen' \$f"
 check "copilot plugin ships templates/ and registry/ (no framework clone needed)"   test -f plugins/se-harness-copilot/templates/profile.yaml -a -f plugins/se-harness-copilot/registry/recommendations.json
 check "copilot commands read templates/registry from tools/harness/, not a sibling clone (init's fallback mention aside)"   bash -c "! grep -l '\.\./se-harness/plugins/se-harness/\(templates\|registry\)' plugins/se-harness-copilot/commands/*.md"
 check "scripts run from a vendored tools/harness/ layout find templates beside them"   bash -c "T=\$(mktemp -d); mkdir -p \$T/.harness/requirements \$T/tools/harness; cp -R plugins/se-harness-copilot/scripts/. \$T/tools/harness/; cp -R plugins/se-harness-copilot/templates plugins/se-harness-copilot/registry \$T/tools/harness/; cd \$T && bash tools/harness/new-requirement.sh x >/dev/null && bash tools/harness/template-hash.sh >/dev/null"

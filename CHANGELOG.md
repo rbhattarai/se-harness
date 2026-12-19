@@ -29,6 +29,13 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
 - **`graphify-update-hook.sh` works from a mono-repo root**, where sessions usually start. With no
   `.harness/profile.yaml` but a `workspace.yaml`, it refreshes only the Graphify units under
   `units[].path` that the commit touched.
+- **The Graphify update hook is a git `post-commit` hook**, so the user's own terminal and IDE commits
+  refresh the graph too, not only the agent's. The new `install-graphify-git-hook.sh` writes a marked
+  block into the hooks directory git uses (`core.hooksPath` and worktrees respected), keeps any existing
+  hook, leaves a non-shell hook alone, and has `--uninstall`. The Claude Code / Copilot hook stays as a
+  fallback for repos that decline the git hook and stands down when the git hook is installed. Runs are
+  now one at a time per unit (commits during a run fold into one more round), rebase replays are
+  skipped, and a repo's very first commit is no longer missed (`git diff-tree --root`).
 
 ## [1.5.1] — 2026-12-18
 

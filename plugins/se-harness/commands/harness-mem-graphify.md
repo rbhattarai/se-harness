@@ -198,42 +198,59 @@ created, changed or already current, and whether the post-commit update hook is 
 Re-running this command in full (re-cluster, re-label, re-export, re-merge) on every commit
 would be too slow to run inline. The cheap part, keeping each unit's `graphify-out/graph.json`
 current with `graphify update . --no-cluster` (Step 3 point 5's incremental path), is done by
-`${CLAUDE_PLUGIN_ROOT}/scripts/graphify-update-hook.sh` after every `git commit` the agent runs.
-It runs in the background and never does cluster/label/export/merge. It no-ops at once for a
-unit that didn't choose Graphify, has no graph yet, or doesn't have Graphify on PATH.
+`graphify-update-hook.sh` from a **git `post-commit` hook**, so it runs after every commit: the
+user's own terminal and IDE as well as Claude Code and Copilot. It runs in the background, one
+run at a time per unit (commits that land during a run are folded into one more round), skips
+the commits a rebase replays, and never does cluster/label/export/merge. It no-ops at once for
+a unit that didn't choose Graphify, has no graph yet, or doesn't have Graphify on PATH.
+
+Don't use `graphify hook install` for this: its hook does a full rebuild with clustering on every
+commit, which is slow and can send symbol names to an LLM for labelling.
 
 **When to offer it.** After the first successful index of a unit, if the hook isn't wired yet,
 ask once (recommended) whether to wire it. `/harness-bootstrap` asks the same question when it
 hands off here. Don't ask again in the same run after a no.
 
-**Where it goes.** Wire it where Claude Code sessions start, since a hook only fires in the
-session's own directory:
-- the unit itself (a single repo, or a unit a session is opened in), and
-- for a **mono-repo**, also the repo root: that is where sessions usually start and commits
-  happen. Run from there, the hook reads `workspace.yaml`'s `units[].path` and refreshes only the
-  Graphify units the commit touched. Multi-repo units each wire their own.
+**Where it goes.** In each git repository that holds a Graphify unit, at the repo's top level
+(git runs hooks there):
+- a single repo, or a multi-repo unit: that repo;
+- a **mono-repo**: the repo root, once. Run from there, the script reads `workspace.yaml`'s
+  `units[].path` and refreshes only the Graphify units the commit touched.
 
-**How (Claude Code).**
+**How.**
 1. Copy `graphify-update-hook.sh`, `hook-input.sh` and `irreversible-cmd.sh` from
-   `${CLAUDE_PLUGIN_ROOT}/scripts/` into that directory's `tools/harness/` (the hook needs the
-   other two next to it). Never overwrite a copy the user edited.
-2. Merge this entry into that directory's `.claude/settings.json` under `hooks.PostToolUse`.
-   Create the keys if missing, keep every existing key and entry, and add nothing twice:
-   `{"matcher": "Bash", "hooks": [{"type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/tools/harness/graphify-update-hook.sh\"", "timeout": 10}]}`.
-   Use the vendored path, never the plugin cache path: that path carries the plugin version and
-   breaks on the next update.
-3. Show the user the lines you added.
+   `${CLAUDE_PLUGIN_ROOT}/scripts/` into the repo's `tools/harness/` (the git hook needs only the
+   first; the agent fallback below needs all three). Never overwrite a copy the user edited.
+2. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/install-graphify-git-hook.sh" <repo-dir>`. It writes
+   a marked block into the hooks directory git really uses (`core.hooksPath` and worktrees are
+   respected), right after the shebang of an existing hook so nothing of the user's is
+   replaced, and does nothing if the block is already there. Exit 2 means the existing hook is
+   not a shell script: nothing was written; show the user the line it printed to add by hand.
+   `--uninstall` takes the block out again.
+3. Show the user the hook file and the block. Say that `.git/hooks` is local to this checkout:
+   it isn't committed, so each clone (a teammate's, a fresh one) runs step 2 itself. If the
+   script says `core.hooksPath` points into the working tree (husky and the like), the hook
+   file is tracked: ask whether to commit it for the team or keep it local. Never commit it
+   unasked.
 
-**How (Copilot).** Add a `postToolUse` entry running
-`bash tools/harness/copilot-hook-adapter.sh post tools/harness/graphify-update-hook.sh` to
-`.github/hooks/se-harness.json`, in the same shape as its other entries.
+**Agent fallback (only if the user declines the git hook).** The same script also works as an
+agent hook that fires on the `git commit`s the agent runs, and nothing else. It stands down by
+itself once the git hook is installed, so the two never both run.
+- Claude Code: merge this entry into that directory's `.claude/settings.json` under
+  `hooks.PostToolUse` (create the keys if missing, keep every existing entry, add nothing twice):
+  `{"matcher": "Bash", "hooks": [{"type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/tools/harness/graphify-update-hook.sh\"", "timeout": 10}]}`.
+  Use the vendored path, never the plugin cache path: that path carries the plugin version and
+  breaks on the next update. A Claude Code hook fires only in the session's own directory, so
+  in a mono-repo wire the root as well as any unit a session is opened in.
+- Copilot: add a `postToolUse` entry running
+  `bash tools/harness/copilot-hook-adapter.sh post tools/harness/graphify-update-hook.sh` to
+  `.github/hooks/se-harness.json`, in the same shape as its other entries.
 
 Record the choice in the unit's `.harness/agentstack.lock` note for the `graphify` component
-(`update hook: wired | declined`), so a later run doesn't ask again.
+(`update hook: git | agent-only | declined`), so a later run doesn't ask again.
 
-**What it can't do.** It keeps each unit's graph fresh, not the merged workspace graph. It also
-fires only for commits the agent makes: commits made in the user's own terminal aren't seen, and
-the next agent commit or a run of this command catches them up. The full rebuild (this command)
+**What it can't do.** It keeps each unit's graph fresh, not the merged workspace graph. After a
+rebase, the graph catches up on the next commit or a run of this command. The full rebuild (this command)
 and the **workspace-level merge** are not something a commit hook should do. Re-run `/harness-mem-graphify` with no `repo_name`
 periodically, or point an external scheduler (cron, Windows Task Scheduler, a nightly CI
 workflow) at it from the workspace root, outside any agent session, if you want the merged
