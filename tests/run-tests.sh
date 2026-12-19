@@ -847,6 +847,35 @@ check "templates carry memory.sourcegraph (profile + workspace) and only the tok
   bash -c "grep -q 'sourcegraph:' plugins/se-harness/templates/profile.yaml && grep -q 'sourcegraph:' plugins/se-harness/templates/workspace.yaml && grep -qx 'SOURCEGRAPH_ACCESS_TOKEN=' plugins/se-harness/templates/env.harness.example && grep -q 'Authorization.*token \${SOURCEGRAPH_ACCESS_TOKEN}' plugins/se-harness/templates/mcp.json.tmpl"
 check "mcp.json.tmpl is valid JSON and registers codebase-memory with no serve arg and codegraph with the impact tools enabled"   bash -c "python -c \"import json,sys; d=json.load(open('plugins/se-harness/templates/mcp.json.tmpl'))['mcpServers']; assert d['codebase-memory']['args']==[]; assert 'impact' in d['codegraph']['env']['CODEGRAPH_MCP_TOOLS']; assert d['sourcegraph']['type']=='http'\" 2>/dev/null || python3 -c \"import json; d=json.load(open('plugins/se-harness/templates/mcp.json.tmpl'))['mcpServers']; assert d['codebase-memory']['args']==[]; assert 'impact' in d['codegraph']['env']['CODEGRAPH_MCP_TOOLS']; assert d['sourcegraph']['type']=='http'\""
 check "every structural-memory driver has a lifecycle command that confirms before installing"   bash -c "for c in codebase-memory codegraph sourcegraph graphify; do test -f plugins/se-harness/commands/harness-mem-\$c.md || exit 1; done; grep -qi 'confirm\|ask' plugins/se-harness/commands/harness-mem-codebase-memory.md && grep -qi 'telemetry' plugins/se-harness/commands/harness-mem-codegraph.md"
+# --- demo-loan-app findings: init memory question, workspace .env.harness, app-only graph, hook ---
+check "init: structural-memory question fits four options (four drivers, defer through Other)" \
+  bash -c "f=plugins/se-harness/commands/harness-init.md; grep -q 'Fit the question in four options' \$f && grep -q '\*\*Graphify\*\*, \*\*CodeGraph\*\*' \$f && grep -q '\*\*codebase-memory-mcp\*\*, \*\*Sourcegraph\*\*' \$f && grep -q 'Defer\*\* is not an option' \$f"
+check "init: workspace setup creates the workspace-root .env.harness and gitignores it" \
+  bash -c "f=plugins/se-harness/commands/harness-init.md; grep -q 'Workspace-root \`.env.harness\`' \$f && grep -q 'env.harness.workspace.example\` to \`.env.harness\` at the' \$f && grep -q 'workspace-root \`.env.harness\` (both Step 1b point 2)' \$f"
+check "mem-graphify: managed .graphifyignore block keeps harness files out, never a whole tools/" \
+  bash -c "f=plugins/se-harness/commands/harness-mem-graphify.md; grep -q '# >>> se-harness (managed by /harness-mem-graphify' \$f && grep -qx '   tools/harness/' \$f && grep -qx '   .harness/' \$f && ! grep -qx '   tools/' \$f && grep -q 'graphify update . --no-cluster --force' \$f"
+check "mem-graphify: post-commit hook wiring uses the vendored path, never the versioned plugin cache" \
+  bash -c "f=plugins/se-harness/commands/harness-mem-graphify.md; grep -q '## Post-commit update hook' \$f && grep -q 'CLAUDE_PROJECT_DIR/tools/harness/graphify-update-hook.sh' \$f && grep -q 'hook-input.sh. and .irreversible-cmd.sh' \$f"
+GH_FIX=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
+GH_HOOK="$(pwd)/plugins/se-harness/scripts/graphify-update-hook.sh"
+mkdir -p "$GH_FIX/bin" "$GH_FIX/repo"
+printf '#!/usr/bin/env bash\necho "${PWD##*/} $*" >> "%s/calls.log"\n' "$GH_FIX" > "$GH_FIX/bin/graphify"; chmod +x "$GH_FIX/bin/graphify"
+( cd "$GH_FIX/repo" && git init -q && git config user.email t@t && git config user.name t && git config core.autocrlf false \
+  && printf 'workspace:\n  units:\n    - name: a\n      path: app-a\n    - name: b\n      path: "app-b/"   # c\ncomponents:\n  - id: x\n    boundary:\n      path: app-c\n' > workspace.yaml \
+  && for u in app-a app-b app-c; do mkdir -p $u/.harness $u/graphify-out; printf 'memory:\n  structural_driver: graphify\n' > $u/.harness/profile.yaml; echo '{}' > $u/graphify-out/graph.json; echo x > $u/f.ts; done \
+  && git add -A && git commit -qm init && echo y >> app-b/f.ts && echo y >> app-c/f.ts && git commit -qam b ) >/dev/null 2>&1
+gh_run() { # <dir> <command-json-string>: run the hook there with the fake graphify, print who got refreshed
+  rm -f "$GH_FIX/calls.log"
+  ( cd "$1" && printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$2" | PATH="$GH_FIX/bin:$PATH" bash "$GH_HOOK" )
+  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$GH_FIX/calls.log" ] && break; sleep 0.3; done
+  cat "$GH_FIX/calls.log" 2>/dev/null
+}
+GH_R_ROOT=$(gh_run "$GH_FIX/repo" 'git commit -m x')
+GH_R_UNIT=$(gh_run "$GH_FIX/repo/app-a" 'git commit -m x')
+GH_R_ECHO=$(gh_run "$GH_FIX/repo" 'echo git commit')
+check "graphify hook at a mono-repo root refreshes only the touched units listed in units[].path" test "$GH_R_ROOT" = 'app-b update . --no-cluster'
+check "graphify hook inside a unit still refreshes that unit" test "$GH_R_UNIT" = 'app-a update . --no-cluster'
+check "graphify hook ignores a command that only mentions git commit" test -z "$GH_R_ECHO"
 check "copilot plugin ships templates/ and registry/ (no framework clone needed)"   test -f plugins/se-harness-copilot/templates/profile.yaml -a -f plugins/se-harness-copilot/registry/recommendations.json
 check "copilot commands read templates/registry from tools/harness/, not a sibling clone (init's fallback mention aside)"   bash -c "! grep -l '\.\./se-harness/plugins/se-harness/\(templates\|registry\)' plugins/se-harness-copilot/commands/*.md"
 check "scripts run from a vendored tools/harness/ layout find templates beside them"   bash -c "T=\$(mktemp -d); mkdir -p \$T/.harness/requirements \$T/tools/harness; cp -R plugins/se-harness-copilot/scripts/. \$T/tools/harness/; cp -R plugins/se-harness-copilot/templates plugins/se-harness-copilot/registry \$T/tools/harness/; cd \$T && bash tools/harness/new-requirement.sh x >/dev/null && bash tools/harness/template-hash.sh >/dev/null"

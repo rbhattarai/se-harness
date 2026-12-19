@@ -12,7 +12,9 @@ aggregate it when it exceeds the visualization limit, but its community names mu
 descriptive — never a bare `Community 0`/`Community 1`/etc.
 
 This command only runs `graphify`, never installs or runs anything else; it never touches
-`.env.harness`, property files, or deployment values.
+`.env.harness`, property files, or deployment values. The only project files it writes are the
+unit's `.graphifyignore` block (Step 3 point 3) and, if the user agrees, the post-commit hook
+wiring ("Post-commit update hook" below).
 
 ## Step 1 — Scope
 
@@ -100,32 +102,67 @@ For each unit:
 2. Keep generated Graphify output out of git: if `graphify-out/graph.json` isn't already
    ignored, add `graphify-out/` to that unit's `.git/info/exclude` (local-only; never the
    tracked `.gitignore`, since this is a per-checkout cache, not a repo policy).
-3. Preserve the unit's existing `.graphify_labels.json` — it may hold human-curated labels;
+3. **App code only.** The graph is for the unit's own code, not for what the harness and
+   Graphify put in it. A live trial found about half of a small app's graph was the copied-in
+   eval runner and the profile. Keep a managed block in the unit's `.graphifyignore`
+   (gitignore syntax; Graphify reads it on top of `.gitignore` and `.git/info/exclude`, and it
+   can only exclude more). Create the file if it is missing. Replace only the lines between the
+   markers, and keep everything else in the file:
+   ```
+   # >>> se-harness (managed by /harness-mem-graphify; edit outside this block)
+   .harness/
+   tools/harness/
+   <evals.dir>/
+   .claude/
+   .github/hooks/
+   .worktrees/
+   graphify-out/
+   AGENTS.md
+   CLAUDE.md
+   *.seaa.*
+   # <<< se-harness
+   ```
+   - `<evals.dir>` is this unit's `evals.dir` from `profile.yaml` (default `evals`). Leave the line
+     out when `evals.status` is `declined` and the directory doesn't exist.
+   - Never exclude a whole `tools/` directory: only `tools/harness/` belongs to the harness, and
+     many repos keep real code elsewhere under `tools/`.
+   - If the user wants more left out (vendored code, generated clients), they add it outside the
+     block. Never guess at app paths yourself.
+   - `.graphifyignore` is a normal repo file, the scope the team agreed on. Say it was created or
+     changed so the user can commit it. Never stage or commit it yourself.
+4. Preserve the unit's existing `.graphify_labels.json` — it may hold human-curated labels;
    never overwrite a non-placeholder label with a guess.
-4. Build or update the graph: if `graphify-out/graph.json` already exists, the cheap
-   incremental path — `graphify update . --no-cluster` (no semantic/API extraction). Otherwise,
-   the full build — `graphify extract . --code-only --no-cluster`. Don't opt into document,
-   image, video, or other LLM-backed extraction in this workflow.
-5. Cluster and generate the report: `graphify cluster-only .` (never pass `--no-label` —
+5. Build or update the graph:
+   - **No `graphify-out/graph.json` yet** → the full build, `graphify extract . --code-only
+     --no-cluster`.
+   - **It exists and point 3 just created or changed the managed block** → rebuild so the
+     excluded files leave the graph: `graphify update . --no-cluster --force`. The graph gets
+     smaller on purpose, and without `--force` Graphify refuses to write a graph with fewer nodes.
+     Say how many nodes it had before and after.
+   - **Otherwise** → the cheap incremental path, `graphify update . --no-cluster` (no
+     semantic/API extraction).
+   Don't opt into document, image, video, or other LLM-backed extraction in this workflow.
+6. Cluster and generate the report: `graphify cluster-only .` (never pass `--no-label` —
    Graphify can generate deterministic hub-based names without an LLM backend).
-6. Check `graphify-out/graph.json` and `.graphify_labels.json` for any label still matching
+7. Check `graphify-out/graph.json` and `.graphify_labels.json` for any label still matching
    `Community <number>`. If any remain: `graphify label . --missing-only`, then re-cluster.
    Preserve existing descriptive labels. If placeholders still remain, look at each affected
    community's actual member symbols/namespaces/source paths and write a concise, factual label
    into `.graphify_labels.json` yourself — never invent a domain name the members don't
    support — then re-cluster and verify again.
-7. Before replacing an existing aggregated `graph.html`, preserve it once as
+8. Before replacing an existing aggregated `graph.html`, preserve it once as
    `graph-communities.html`, if that backup doesn't already exist — don't lose the prior
    community-level overview.
-8. Export the full symbol-level HTML, including for large units — don't let Graphify's default
+9. Export the full symbol-level HTML, including for large units — don't let Graphify's default
    >5,000-node aggregation kick in here. Read the node count from `graph.json` and run
    `graphify export html --graph graphify-out/graph.json --node-limit <node-count-plus-one>`.
-9. Verify: `graph.json`, `GRAPH_REPORT.md`, and `graph.html` all exist; every node carries its
+10. Verify: `graph.json`, `GRAPH_REPORT.md`, and `graph.html` all exist; every node carries its
    real symbol/file name; `.graphify_labels.json` and graph-node `community_name` values are
    descriptive; the HTML has no generic `Community <number>` label. (Graphify's own report
    headings intentionally carry a numeric prefix, e.g. `### Community 12 - "Order Generation
    Services"` — validate the quoted title, not the prefix.) Confirm the output is still
-   git-ignored. Any check failing means fixing the labeling/export for *this* unit before
+   git-ignored, and that no node's source file sits under a path in the `.graphifyignore`
+   block. Any check failing means fixing the labeling/export for *this* unit before
    moving to the next — don't carry a half-finished unit forward.
 
 ## Step 4 — Workspace graph
@@ -153,21 +190,51 @@ Per unit: Graphify version, whether the video extra is installed/declined, node/
 whether community labels were verified descriptive, whether its HTML is full-symbol or a
 preserved community overview. Plus, if Step 4 ran: the merged workspace graph's location and
 which units it includes. Call out every skipped unit or validation failure explicitly — never
-silently drop one from the report.
+silently drop one from the report. Also report whether each unit's `.graphifyignore` block was
+created, changed or already current, and whether the post-commit update hook is wired.
 
-## Keeping this fresh automatically
+## Post-commit update hook
 
 Re-running this command in full (re-cluster, re-label, re-export, re-merge) on every commit
-would be too slow to run inline. For the cheap part — keeping `graphify-out/graph.json` current
-via `graphify update . --no-cluster` after a commit, Step 3 point 4's incremental path — see
-`tools/harness/graphify-update-hook.sh`, which `/harness-bootstrap` offers to
-wire in as a PostToolUse hook when Graphify is the unit's chosen driver (same opt-in gating as
-here: it no-ops instantly for any unit that didn't choose Graphify). It only ever does the
-cheap per-unit update, in the background, never cluster/label/export/merge.
+would be too slow to run inline. The cheap part, keeping each unit's `graphify-out/graph.json`
+current with `graphify update . --no-cluster` (Step 3 point 5's incremental path), is done by
+`tools/harness/graphify-update-hook.sh` after every `git commit` the agent runs.
+It runs in the background and never does cluster/label/export/merge. It no-ops at once for a
+unit that didn't choose Graphify, has no graph yet, or doesn't have Graphify on PATH.
 
-The full rebuild (this command) and the **workspace-level merge** specifically are not
-something a per-repo hook can do — a hook only ever sees the one repo its session is running
-in, with no visibility into siblings. Re-run `/harness-mem-graphify` with no `repo_name`
+**When to offer it.** After the first successful index of a unit, if the hook isn't wired yet,
+ask once (recommended) whether to wire it. `/harness-bootstrap` asks the same question when it
+hands off here. Don't ask again in the same run after a no.
+
+**Where it goes.** Wire it where Claude Code sessions start, since a hook only fires in the
+session's own directory:
+- the unit itself (a single repo, or a unit a session is opened in), and
+- for a **mono-repo**, also the repo root: that is where sessions usually start and commits
+  happen. Run from there, the hook reads `workspace.yaml`'s `units[].path` and refreshes only the
+  Graphify units the commit touched. Multi-repo units each wire their own.
+
+**How (Claude Code).**
+1. Copy `graphify-update-hook.sh`, `hook-input.sh` and `irreversible-cmd.sh` from
+   `tools/harness/` into that directory's `tools/harness/` (the hook needs the
+   other two next to it). Never overwrite a copy the user edited.
+2. Merge this entry into that directory's `.claude/settings.json` under `hooks.PostToolUse`.
+   Create the keys if missing, keep every existing key and entry, and add nothing twice:
+   `{"matcher": "Bash", "hooks": [{"type": "command", "command": "bash \"$CLAUDE_PROJECT_DIR/tools/harness/graphify-update-hook.sh\"", "timeout": 10}]}`.
+   Use the vendored path, never the plugin cache path: that path carries the plugin version and
+   breaks on the next update.
+3. Show the user the lines you added.
+
+**How (Copilot).** Add a `postToolUse` entry running
+`bash tools/harness/copilot-hook-adapter.sh post tools/harness/graphify-update-hook.sh` to
+`.github/hooks/se-harness.json`, in the same shape as its other entries.
+
+Record the choice in the unit's `.harness/agentstack.lock` note for the `graphify` component
+(`update hook: wired | declined`), so a later run doesn't ask again.
+
+**What it can't do.** It keeps each unit's graph fresh, not the merged workspace graph. It also
+fires only for commits the agent makes: commits made in the user's own terminal aren't seen, and
+the next agent commit or a run of this command catches them up. The full rebuild (this command)
+and the **workspace-level merge** are not something a commit hook should do. Re-run `/harness-mem-graphify` with no `repo_name`
 periodically, or point an external scheduler (cron, Windows Task Scheduler, a nightly CI
 workflow) at it from the workspace root, outside any agent session, if you want the merged
 workspace graph to stay fresh without a manual trigger.

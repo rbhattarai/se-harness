@@ -124,6 +124,17 @@ workspace and that you'll report progress as you go.
    `.harness/memory/{MEMORY.md,SCRATCHPAD.md,daily/.gitkeep,wiki/index.md,wiki/log.md}` at the
    workspace root, same templates as Step 7 point 4, and log today's methodology/
    structural-memory/org decisions as the first daily entry.
+   **Workspace-root `.env.harness`**: org-wide credentials (Jira/Confluence, GitHub, SharePoint,
+   NAS) live here, once for the whole workspace, never in a unit. Copy
+   `${CLAUDE_PLUGIN_ROOT}/templates/env.harness.workspace.example` to `.env.harness` at the
+   workspace root **only if it doesn't already exist** (leave an existing one untouched; never
+   read or print its values). If the workspace root is inside a git repo (`git rev-parse
+   --is-inside-work-tree`; true for a mono-repo, false for a plain sibling-clone folder), append
+   the lines of `${CLAUDE_PLUGIN_ROOT}/templates/gitignore.harness` that aren't already in that
+   repo's `.gitignore`, the same way as Step 7 point 3. Tell the user it exists and that it is
+   filled only when they want `/harness-mem-wiki` or the Atlassian/GitHub tools. Don't ask them to
+   fill it now. A live trial left it out and the user found it missing only at
+   `/harness-mem-wiki`.
 3. **Loop.** For each unit, in order: `cd` into it and run Steps 2 through 8 of this same
    command, directly — you're already running the command, so continue the flow yourself
    rather than telling the user to re-invoke it. Steps 4-6's inheritance logic now finds
@@ -180,10 +191,11 @@ the evidence you present.
     choices (Step 1b point 1) get asked **once here**, written to this same repo-root
     `workspace.yaml`'s `shared:` block (there's no separate workspace root to write them to —
     the mono-repo's own root *is* the workspace root); write the workspace-level memory
-    scaffold (Step 1b point 2) at this repo's root too, distinct from any unit's own
-    `.harness/memory/`. Then, for each chosen unit, `cd` into it and run Steps 2 through 8 of
+    scaffold and the workspace-root `.env.harness` (both Step 1b point 2) at this repo's root
+    too, distinct from any unit's own `.harness/memory/` and `.env.harness`. Then, for each chosen unit, `cd` into it and run Steps 2 through 8 of
     this same command directly (Step 1b point 3's exact mechanism) — the repo root itself never
-    gets its own `.harness/profile.yaml`, only `workspace.yaml` and the shared memory scaffold;
+    gets its own `.harness/profile.yaml`, only `workspace.yaml`, the shared memory scaffold and the
+    workspace-root `.env.harness`;
     each unit gets its own full bootstrap. Finalize and report the same way Step 1b point 4
     does, unit | bootstrapped? | stack | methodology | structural_driver | notes.
 - **No markers, but internal module structure is evident** (Spring Modulith
@@ -312,7 +324,20 @@ URL, not name — codebase-memory-mcp, Graphify, or **Sourcegraph**; each has it
 `/harness-mem-*` command that bootstrap hands off to, so init only records the choice — and for CodeGraph, which
 project, as `memory.codegraph.variant`), summarizing each option's tradeoff from the
 registry's `note` field in a sentence or two, plus an explicit **defer** choice (valid; this is
-an open bake-off, not a requirement — don't nag about it later). Record the answer:
+an open bake-off, not a requirement — don't nag about it later).
+
+**Fit the question in four options.** AskUserQuestion shows at most four options plus its own
+automatic "Other", and there are four drivers plus defer — so a fifth option gets dropped, and a
+live trial lost Sourcegraph that way. Ask it exactly like this:
+- The four options are the four drivers, in this order: **Graphify**, **CodeGraph**,
+  **codebase-memory-mcp**, **Sourcegraph**. CodeGraph is one option; which of the two projects is
+  a follow-up question only when it's picked.
+- **Defer** is not an option. Say it in the question text instead: *"Not sure yet? Choose Other and
+  type `defer`, and you can pick later with `/harness-bootstrap --reconfigure memory`."* Treat
+  "defer", "later", "skip", "none" or "not now" typed in Other as defer.
+- Never drop a driver to make room, and never split the drivers across two questions.
+
+Record the answer:
 - **Workspace exists** → write it to `shared.memory.structural_driver` in the workspace
   manifest (confirm first, it's a file outside this repo) so every unit inherits the same
   choice; echo it into this repo's `profile.yaml` too (`memory.structural_driver`) for local
@@ -382,8 +407,10 @@ Order matters; use the exact mechanics below.
    secrets only (cloud-provider creds matching its `cloud:` field, anything else repo-specific)
    — it no longer carries Jira/Confluence/SharePoint/GitHub placeholders; those are org-wide,
    not per-repo, and live in a **workspace-root** `.env.harness` instead
-   (`${CLAUDE_PLUGIN_ROOT}/templates/env.harness.workspace.example`), which `/harness-mem-wiki` creates and reads, not
-   this command. Tell the user which repo-level vars to fill for what this repo actually needs.
+   (`${CLAUDE_PLUGIN_ROOT}/templates/env.harness.workspace.example`). In a workspace, Step 1b
+   point 2 creates that file (also on the mono-repo path in Step 3). `/harness-mem-wiki` reads
+   it, and creates it only if it is still missing. Tell the user which repo-level vars to fill
+   for what this repo actually needs.
 3. **`.gitignore`** — append each line of `${CLAUDE_PLUGIN_ROOT}/templates/gitignore.harness` that isn't already
    present (grep before append; create `.gitignore` if missing).
 4. **Memory scaffold** (skip any file that already exists):

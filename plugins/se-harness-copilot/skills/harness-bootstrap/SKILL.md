@@ -204,6 +204,8 @@ Read `.harness/profile.yaml` (guard: must exist — run `/harness-init` first) a
   Graphify (Graphify-Labs/graphify — CLI + `/graphify` skill, not MCP-first: `uv tool install
   graphifyy` then `graphify install --project`), **Sourcegraph** (remote MCP, Cloud or self-hosted —
   see Step 3b — `/harness-mem-sourcegraph` asks the connection questions and records `memory.sourcegraph`), or defer
+  — asked the same way as `/harness-init` Step 6: the four drivers are the four options and defer
+  goes through Other, so no driver is dropped by the four-option limit
 
 Present as a table: **component | why (profile key that triggered it) | source | install method**.
 Never recommend a name not present in the registry file — gaps are stated, not improvised.
@@ -278,15 +280,15 @@ connection.
    receiving updates — say so).
 2. Project-specific quality gates beyond the built-ins (gate-check, org-validate): point the
    user at the `hookify` plugin for authoring extra rules as hooks.
-3. **Graphify selected and installed this run**: offer to wire
-   `tools/harness/graphify-update-hook.sh` as a PostToolUse(Bash) hook for this
-   repo, the same way this surface registers its other project-level hooks. It only runs the
-   cheap incremental `graphify update . --no-cluster` after a commit, in the background, and
-   no-ops instantly for any repo that didn't choose Graphify — it's opt-in per repo
-   (ECC "composable" doctrine), never bundled into the plugin's own global hooks.json.
-   Mention plainly that it can't cover the workspace-level merge (a hook only sees the repo its
-   session is in) — `/harness-mem-graphify`'s own "Keeping this fresh automatically" section
-   covers that gap and what to do about it.
+3. **Graphify selected and installed this run**: the post-commit update hook is part of the
+   Graphify setup, not a leftover "optional" item for the end report. Ask about it in the same
+   confirmation as the `/harness-mem-graphify` hand-off, recommended. On yes, wire it with
+   `/harness-mem-graphify`'s **"Post-commit update hook"** section, which has the exact files
+   and settings, including a mono-repo root where sessions usually start. It only runs the cheap
+   incremental `graphify update . --no-cluster` after a commit, in the background. It is opt-in
+   per repo (ECC "composable" doctrine), never bundled into the plugin's own global hooks.json.
+   Say plainly that it keeps each unit's graph fresh but not the merged workspace graph: that
+   still needs `/harness-mem-graphify` with no `repo_name`.
 4. **Shell lint** (selected): copy `tools/harness/lint-shell.sh` to
    `tools/harness/lint-shell.sh` (never overwrite an edited copy) and run it once:
    `bash tools/harness/lint-shell.sh`. Findings on day one are normal — report the count, don't fix

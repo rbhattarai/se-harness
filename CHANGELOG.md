@@ -7,6 +7,29 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
 
 ## [Unreleased]
 
+### Fixed
+- **`/harness-init` lost Sourcegraph from the structural-memory question.** There are four drivers plus
+  defer, and the question tool shows only four options plus Other, so one was dropped. The four drivers
+  are now the four options; defer is typed in Other. `/harness-bootstrap` asks the same way.
+- **`/harness-init` didn't create the workspace-root `.env.harness`.** Only per-unit files were made,
+  and the user found the root one missing at `/harness-mem-wiki`. Workspace setup (multi-repo Step 1b
+  and the mono-repo path) now creates it from `env.harness.workspace.example` when missing and
+  gitignores it when the root is a git repo.
+
+### Changed
+- **`/harness-mem-graphify` builds app-only graphs.** It keeps a managed block in each unit's
+  `.graphifyignore` that leaves out what se-harness and Graphify added (`.harness/`, `tools/harness/`,
+  the evals dir, `.claude/`, `graphify-out/`, `AGENTS.md`/`CLAUDE.md`, …). In a trial, about half a small
+  app's graph was the copied-in eval runner. When the block is new or changed, the graph is rebuilt with
+  `graphify update --force` so the excluded files leave it.
+- **The Graphify post-commit update hook is part of the Graphify setup.** `/harness-bootstrap` asks
+  about it with the Graphify hand-off, and `/harness-mem-graphify` offers it after the first index.
+  The new "Post-commit update hook" section has the exact wiring (vendored into `tools/harness/`, never
+  the versioned plugin cache path).
+- **`graphify-update-hook.sh` works from a mono-repo root**, where sessions usually start. With no
+  `.harness/profile.yaml` but a `workspace.yaml`, it refreshes only the Graphify units under
+  `units[].path` that the commit touched.
+
 ## [1.5.1] — 2026-12-18
 
 ### Added
