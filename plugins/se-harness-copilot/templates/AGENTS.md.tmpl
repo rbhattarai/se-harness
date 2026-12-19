@@ -84,6 +84,12 @@ Goals go through `/harness-goal`: grill → deep-dive → refined REQ (⛔ human
 story + XRay tests → implement in worktrees → e2e (planner/generator/healer) → ⛔ human PR gate
 → docker-compose local verify → ⛔ human deploy gate. Requirement ID threads through branch,
 commits, and PR.
+- A code change that isn't trivial and has no REQ: before starting, offer `/harness-goal`
+  (recommended) or doing it as a small direct change; say which you are doing.
+- Never stash, reset or switch branches on your own, and never build new work on another REQ's
+  unmerged branch without saying so. Ask first.
+- When you run the app to check a change, point it at a scratch copy of any local data it
+  writes (a `data/` folder, a SQLite file), never the real one.
 
 <!-- SEAA:GENERATED:END -->
 

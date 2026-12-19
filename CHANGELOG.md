@@ -7,6 +7,82 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
 
 ## [Unreleased]
 
+### Fixed
+- **`/harness-init` lost Sourcegraph from the structural-memory question.** There are four drivers plus
+  defer, and the question tool shows only four options plus Other, so one was dropped. The four drivers
+  are now the four options; defer is typed in Other. `/harness-bootstrap` asks the same way.
+- **`/harness-init` didn't create the workspace-root `.env.harness`.** Only per-unit files were made,
+  and the user found the root one missing at `/harness-mem-wiki`. Workspace setup (multi-repo Step 1b
+  and the mono-repo path) now creates it from `env.harness.workspace.example` when missing and
+  gitignores it when the root is a git repo.
+
+### Changed
+- **`/harness-mem-graphify` builds app-only graphs.** It keeps a managed block in each unit's
+  `.graphifyignore` that leaves out what se-harness and Graphify added (`.harness/`, `tools/harness/`,
+  the evals dir, `.claude/`, `graphify-out/`, `AGENTS.md`/`CLAUDE.md`, …). In a trial, about half a small
+  app's graph was the copied-in eval runner. When the block is new or changed, the graph is rebuilt with
+  `graphify update --force` so the excluded files leave it.
+- **The Graphify post-commit update hook is part of the Graphify setup.** `/harness-bootstrap` asks
+  about it with the Graphify hand-off, and `/harness-mem-graphify` offers it after the first index.
+  The new "Post-commit update hook" section has the exact wiring (vendored into `tools/harness/`, never
+  the versioned plugin cache path).
+- **`graphify-update-hook.sh` works from a mono-repo root**, where sessions usually start. With no
+  `.harness/profile.yaml` but a `workspace.yaml`, it refreshes only the Graphify units under
+  `units[].path` that the commit touched.
+- **The Graphify update hook is a git `post-commit` hook**, so the user's own terminal and IDE commits
+  refresh the graph too, not only the agent's. The new `install-graphify-git-hook.sh` writes a marked
+  block into the hooks directory git uses (`core.hooksPath` and worktrees respected), keeps any existing
+  hook, leaves a non-shell hook alone, and has `--uninstall`. The Claude Code / Copilot hook stays as a
+  fallback for repos that decline the git hook and stands down when the git hook is installed. Runs are
+  now one at a time per unit (commits during a run fold into one more round), rebase replays are
+  skipped, and a repo's very first commit is no longer missed (`git diff-tree --root`).
+
+### Fixed — gaps found in a live trial (demo-loan-app)
+- **Intended contract changes no longer need a manual push.** A REQ lists the workspace contracts it
+  means to change under `## Contract changes`; the human's approval fingerprints that list, and
+  `contract-check.sh` lets exactly those through (still naming their consumers). Undeclared changes,
+  or a list edited after approval, still block. The block message says how.
+- **The approval guard no longer blocks read-only looks** such as `ls .harness/approvals 2>/dev/null`:
+  redirects to `/dev/null` and `2>&1` aren't writes. Real writes are still blocked.
+- **Approval commands survive plugin updates.** New `scripts/se-harness.sh` launcher, copied into
+  `tools/harness/` by `/harness-init`, finds the installed plugin itself:
+  `bash tools/harness/se-harness.sh approve-requirement REQ-NNN`. The gate and guard messages point to
+  it, instead of the version-numbered plugin cache path.
+- **`/harness-goal` commits the approval record** (with the REQ) once the human approves, and commits
+  the tier-2 memory log before the PR and at close. The workspace root now gets `.harness/requirements/`
+  and `.harness/approvals/`.
+- **harness-check no longer reports a false "hooks not enabled"** in a mono-repo unit or when the plugin
+  is enabled in the user's own settings: it looks in parent directories up to the repo root and in the
+  user settings.
+- **Graphify never calls an LLM by accident.** Every `graphify` command runs with `GRAPHIFY_BACKEND=none`
+  unless the user opted in (`memory.graphify.llm_labels: true`); a trial sent symbol names to OpenAI
+  only because `OPENAI_API_KEY` was in the shell. The update hook now reads `structural_driver` exactly.
+
+### Changed — from the same trial
+- **Question design**: `/harness-init`, `/harness-bootstrap`, `/harness-scan` and `/harness-conventions`
+  share rules: at most four options, no "None" in a multi-select, no option that means "type in Other",
+  short questions. Bootstrap's install choice is now "recommended set / group by group / skip" instead
+  of one long multi-select.
+- **`--unit <name>`** on `/harness-scan`, `/harness-conventions` and `/harness-bootstrap` runs for one
+  unit from the workspace root, matched exactly (a typo no longer goes through).
+- **`cloud: oci`** (and `cloudflare`) are allowed values.
+- **Bootstrap checks ports** before offering a `localhost` host (Langfuse was offered on the app's own
+  port 3000), keeps a managed `.prettierignore` block for harness files, offers a `.gitattributes`
+  LF block, checks env credentials a plugin's MCP server needs (`GITHUB_PERSONAL_ACCESS_TOKEN`), and
+  never shows a `--config` form carrying a Langfuse key.
+- **No AI feature, no eval machinery**: init recommends "not yet" for product evals, and a scaffold with
+  no AI feature gets no judge, adapter, CI workflow, dependency or secret.
+- **`/harness-mem-wiki`** checks the MCP tools are loaded (restart and `/mcp` after adding a server),
+  normalizes `ATLASSIAN_BASE_URL` to the bare site URL, looks at pictures (embedded `.docx` screenshots,
+  scanned PDFs, images) with the new `doc-extract.sh --images`, and corrects misheard domain terms in
+  transcripts against a glossary.
+- **`/harness-goal`**: a new preflight 0c checks tracker login and the branch base (default branch, no
+  silent stash or switch, unpushed commits on the default branch called out); a finished but still-open
+  run is offered to close; Jira stories move To Do → In Progress → In Review → Done; test cases need an
+  XRay/Zephyr type or the user's say-so for plain Tasks.
+- **AGENTS.md** asks agents to offer `/harness-goal` for non-trivial work without a REQ, never stash or
+  switch branches unasked, and run apps against a scratch copy of local data.
+
 ## [1.5.1] — 2026-12-18
 
 ### Added

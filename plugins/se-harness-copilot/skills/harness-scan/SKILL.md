@@ -10,6 +10,32 @@ Detect what this codebase actually uses and fold it into the harness. Re-runnabl
 (after big refactors, dependency migrations, or org-convention changes). Read-only until the
 user confirms the proposal.
 
+## How to ask (every question in this command)
+AskUserQuestion shows at most **four options** plus its own automatic **Other**. Live trials hit
+each of these, so:
+- **Never more than four options.** Split by group or ask a follow-up; never drop a real choice
+  to make room.
+- **No option that means "type in Other"** (e.g. "Add or reword (type in Other)"): Other already
+  is that. Say in the question text what to type there.
+- **No "None" option in a multiSelect**: it can be ticked together with real choices. Selecting
+  nothing means none; say so in the question text.
+- **Short questions.** One or two sentences. Put evidence, tables and long descriptions in your
+  message before the question, and keep each option's description to one line.
+
+## `--unit <name>` — run for one unit from the workspace root
+Lets a session opened at a workspace or mono-repo root run this command for one unit, without
+the user typing `! cd <unit>` first. Resolve it before Step 0:
+1. Find `workspace.yaml` here (or in `..`). Match `<name>` **exactly** against each unit's `name`
+   or `path` (a trailing `/` ignored). Never fuzzy-match: a live trial typed `loan-app` for
+   `loan-webapp` and it went through. No exact match → list the units (name → path) and ask which
+   one, or stop.
+2. A unit with `repo:` and no `path:` (multi-repo) resolves to its clone directory; if it isn't
+   cloned, say so and stop.
+3. Run every step for that unit: read and write its `.harness/`, `AGENTS.md`/`CLAUDE.md` and other
+   files under its directory, and start each shell command with `cd "<unit-dir>" && …` (a
+   session's working directory isn't the unit's). Say once which unit you are working on.
+4. Without `--unit`, behaviour is unchanged.
+
 ## Step 0 — Guard
 `.harness/profile.yaml` must exist for the per-repo path below — if not, check whether this
 looks like a **workspace root** instead (a `workspace.yaml` or `repos.txt` present, but no

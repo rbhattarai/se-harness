@@ -18,6 +18,12 @@ the record, not from memory:
 - **First**, `run-state.sh resume`. Exit 0 = an unfinished run is active: show its summary (goal, REQ,
   phases, gates, tasks, `next:`) and ask (AskUserQuestion) **resume it** (recommended — continue at
   `next:`) / **abandon it** (`run-state.sh close abandoned`, then start fresh). Never silently start over.
+  Check first whether that run is really unfinished (a live trial found REQ-001's run still open
+  after its PR was merged, and the question confused the user): if its REQ is `done`, or its branch
+  is merged into the default branch (`git branch --merged`), or its PR is merged, say so in one line
+  and recommend **close it as finished** (`run-state.sh close done`) instead. If the new goal is
+  different from the open run's, say that too, in plain words: "REQ-001's run (reject reason) is
+  still open; this is a new goal."
   Exit 1 = nothing to resume: `run-state.sh start "<goal>"`.
 - Entering a step: `run-state.sh phase <name> started`; leaving it: `... phase <name> done` (or
   `skipped` with a reason, e.g. review for size S; `failed` with what broke). Names: `preflight`(0)
@@ -66,6 +72,28 @@ Then do a **light pre-grill lookup** with whatever is ready: a quick structural 
 goal's key nouns and `wiki-query` on its domain terms, so the grill asks code-aware, domain-aware
 questions (and skips what memory already answers) rather than interrogating from a blank slate.
 Carry the status into step 2 and into the REQ's impact map ("memory gaps: ...").
+
+### 0c. Tracker and branch readiness
+Two things a live trial found only late, and both cost a manual fix-up:
+- **Tracker.** If `jira_project` (or `shared.jira_project`) is set, check now that the Atlassian
+  tools are loaded and authorized (one cheap read, e.g. the project itself). If not, ask once:
+  **authorize now** (recommended: restart Claude Code or run `/mcp` to log in, then resume) /
+  **continue with a local story** (step 4 writes the story and test cases under `REQ-NNN/` and
+  creates them in Jira later). Record the choice in the REQ's impact map. Never find out at step 4
+  and silently skip the tracker.
+- **Branch.** New work starts on a new `feat/REQ-NNN-<slug>` branch from the **default branch**, up
+  to date with its remote, not from whatever is checked out. Before creating it, check and say
+  plainly what you find, then ask only if something is in the way:
+  - uncommitted changes → ask (commit them, or leave them and stop); **never stash, reset or switch
+    branches on your own**;
+  - the current branch is another REQ's unmerged branch → base on the default branch
+    (recommended), or on that branch only if the user says the new work needs it, stated as "this
+    stacks on REQ-001's unmerged commits";
+  - the default branch has local commits that aren't on its remote (harness setup commits, say) →
+    tell the user to push them or open a PR for them first, since every REQ branch would otherwise
+    carry them.
+  Ask about the branch in one short question with the plain consequence in each option, never as a
+  choice between git terms.
 
 ## 1. Grill the requirement  *(requirement-grill skill)*
 Interrogate until falsifiable: outcome, explicit scope exclusions, testable acceptance
@@ -231,15 +259,28 @@ review report, with the open Nits and any user-accepted Blockers/Majors listed).
 made go under "resolved by agent default" so the gate shows them. Then `run-state.sh bind REQ-NNN`.
 
 **Approval is the human's act, not yours.** You never write `status: approved` and never run
-`approve-requirement.sh` (approval-guard.sh blocks both). Ask the user to run, in their own terminal,
-the command with the script path resolved to an absolute path:
+`approve-requirement.sh` (approval-guard.sh blocks both). Ask the user to run, in their own terminal:
 ```
-bash tools/harness/approve-requirement.sh REQ-NNN
+bash tools/harness/se-harness.sh approve-requirement REQ-NNN
 ```
-It shows them the Refined requirement / Acceptance criteria / Out of scope, asks for confirmation,
+That is the stable launcher `/harness-init` copies in. If the repo doesn't have it, copy
+`tools/harness/se-harness.sh` to `tools/harness/` first. Never hand the user the
+plugin cache path: it carries the plugin version and breaks after the next update.
+It shows them the Refined requirement / Acceptance criteria / Out of scope / Contract changes, asks for confirmation,
 sets `status: approved` and writes `.harness/approvals/REQ-NNN.approval` with a fingerprint of those
-sections. Wait; then confirm with the read-only `approve-requirement.sh status REQ-NNN` (`ok`). If the
-user wants changes instead, revise and ask again. **Changing an approved section later makes the
+sections. Wait; then confirm with the read-only `approve-requirement.sh status REQ-NNN` (`ok`).
+**Then commit the approval yourself**, so the user doesn't have to: stage exactly
+`.harness/requirements/REQ-NNN.md` and `.harness/approvals/REQ-NNN.approval` (plus a linked
+`egm_design` / OpenSpec change if it is new) and commit them as `chore(REQ-NNN): record approval`
+on the REQ's branch. The record is what the gate checks, so it has to travel with the branch.
+Staging and committing the record is allowed; editing it never is. If the
+user wants changes instead, revise and ask again.
+**Workspace contracts.** If the impact analysis finds the REQ changes a contract declared in
+`workspace.yaml` (`contracts:`), list each one under the REQ's `## Contract changes` before the
+gate, by name and file. The approval covers that list, and contract-check.sh then lets the push
+through for exactly those contracts (it still names their consumers, which go in the PR). A
+contract change that isn't listed blocks the push; to add one later, edit the list and ask the
+user to re-approve. **Changing an approved section later makes the
 approval stale** — the gate blocks until they re-run the command; tell them why when it happens. For OpenSpec, this approval **is** the review OpenSpec's own
 docs say should happen before `/opsx:apply` — step 5 below deliberately never runs
 `/opsx:apply` itself (se-harness's own worktree-isolated, gate-enforced implementer agents do
@@ -257,6 +298,19 @@ after the REQ (`feat/REQ-NNN-<slug>`) and tag commits with it, so the gate can t
 Delegate to **story-writer**: Jira story + XRay/Zephyr test cases via Atlassian MCP (tracker =
 system of record; local copies in `REQ-NNN/`). Story key + test-case keys land in the REQ
 frontmatter. The story ID threads through branch names, commits, and the PR from here on.
+
+**Test cases need a test issue type.** Before creating test cases, check what the Jira project
+really offers: an XRay `Test` issue type, or Zephyr. If neither is there, say so and ask: create
+them as plain Tasks labelled `test-case` and linked to the story, or keep them local only under
+`REQ-NNN/`. A live trial got plain Tasks with no word about it; never present a Task as an XRay
+test.
+
+**Keep the story's status moving** (a live trial's story sat in "To Do" after the work merged).
+Move it with the tracker's own transitions, read from the issue (never guess status names): to
+**In Progress** when step 5 starts, to **In Review** (if the workflow has it) when the PR opens in
+step 7, and to **Done** at step 10. If a transition isn't available or fails, say so in that
+step's report and go on; never block the loop on it. With a local-only story (0c), list the
+transitions the user will need to make.
 
 **AI features** (the REQ adds or changes behaviour that an LLM produces — a prompt, a model, a
 retrieval step, an agent tool — and `evals/eval.config.json` exists): story-writer also writes the
@@ -385,7 +439,10 @@ its current row statuses **and** `integration:` result in the evidence — `gate
 the PR itself while any row isn't `done` or `integration:` isn't `passed` (phase 8, §5.4: rows
 done in isolation is not the same as the pieces working together), so this is worth surfacing
 before the user even asks. On approval: `run-state.sh gate gate2 passed "<name>"`, then draft PR via
-GitHub MCP, titled with REQ + story key.
+GitHub MCP, titled with REQ + story key. Before pushing, commit what tier-2 memory gained on this
+branch (`.harness/memory/daily/`, `MEMORY.md`, `SCRATCHPAD.md`) as `chore(memory): REQ-NNN session
+log`. The post-commit hook appends to the daily log after every commit, so it is always one step
+behind; a live trial left it uncommitted on every branch.
 
 ## 8. Local verify
 Generate/update docker-compose; build and run the whole app locally — if `workspace-plan.md`
@@ -415,5 +472,6 @@ close: it is the approved record, and later drift is what `egm-drift-report` exi
 Suggest the user schedule a periodic drift report over `docs/designs/` (EGM suggests weekly).
 Append the day's entry: what shipped, decisions, dead ends,
 typed links (`[[REQ-NNN]] solves [[...]]`). If domain knowledge changed, wiki-ingest the delta.
-Commits/PRs were auto-logged by the post-commit hook — don't duplicate them. Finally
-`run-state.sh phase close done` and `run-state.sh close done`.
+Commits/PRs were auto-logged by the post-commit hook — don't duplicate them. Commit the closing
+memory changes (`chore(memory): close REQ-NNN`) and, when the tracker is connected, move the story to
+Done (step 4). Finally `run-state.sh phase close done` and `run-state.sh close done`.

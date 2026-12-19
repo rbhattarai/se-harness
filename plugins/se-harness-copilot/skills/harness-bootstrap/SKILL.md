@@ -11,6 +11,32 @@ cherry-pick; never install everything). Read `--dry-run` from `$ARGUMENTS`: if p
 the recommendation manifest and stop before installing anything. `--reconfigure <topic>` in
 `$ARGUMENTS` → skip the manifest entirely and go to **Reconfigure mode** (after Step 0).
 
+## How to ask (every question in this command)
+AskUserQuestion shows at most **four options** plus its own automatic **Other**. Live trials hit
+each of these, so:
+- **Never more than four options.** Split by group or ask a follow-up; never drop a real choice
+  to make room.
+- **No option that means "type in Other"** (e.g. "Add or reword (type in Other)"): Other already
+  is that. Say in the question text what to type there.
+- **No "None" option in a multiSelect**: it can be ticked together with real choices. Selecting
+  nothing means none; say so in the question text.
+- **Short questions.** One or two sentences. Put evidence, tables and long descriptions in your
+  message before the question, and keep each option's description to one line.
+
+## `--unit <name>` — run for one unit from the workspace root
+Lets a session opened at a workspace or mono-repo root run this command for one unit, without
+the user typing `! cd <unit>` first. Resolve it before Step 0:
+1. Find `workspace.yaml` here (or in `..`). Match `<name>` **exactly** against each unit's `name`
+   or `path` (a trailing `/` ignored). Never fuzzy-match: a live trial typed `loan-app` for
+   `loan-webapp` and it went through. No exact match → list the units (name → path) and ask which
+   one, or stop.
+2. A unit with `repo:` and no `path:` (multi-repo) resolves to its clone directory; if it isn't
+   cloned, say so and stop.
+3. Run every step for that unit: read and write its `.harness/`, `AGENTS.md`/`CLAUDE.md` and other
+   files under its directory, and start each shell command with `cd "<unit-dir>" && …` (a
+   session's working directory isn't the unit's). Say once which unit you are working on.
+4. Without `--unit`, behaviour is unchanged.
+
 ## Step 0 — Guard & workspace scope
 First confirm the plugin assets resolve — `tools/harness/templates/profile.yaml` and
 `tools/harness/registry/recommendations.json` must exist. If not, apply `/harness-init` Step 0a
@@ -87,6 +113,17 @@ Shared by Step 2 and Reconfigure mode; `<p>` = the chosen entry in the registry'
 1. **Host** (non-secret). Offer `<p>.host_default` first, then the `host_note` alternatives, then
    "other URL". Self-hosted Langfuse is plain `http://localhost:3000` unless TLS sits in front of it —
    don't "upgrade" it to https. Dash0 has no default (hosted): ask for its OTLP URL. Other: ask if needed.
+   **Port check before offering a localhost host.** A live trial was offered Langfuse on
+   `localhost:3000` while the app itself ran on 3000, and needed a whole extra REQ to move the app.
+   Before offering any `http://localhost:<port>`, collect the ports this workspace already uses:
+   `workspace.yaml` (units' and components' text, e.g. "port 3000"), each unit's `package.json`
+   scripts (`--port`, `PORT=`), `.env*.example`, `vite.config.*` / `angular.json` /
+   `launchSettings.json` / `application*.yml` server ports, and `docker-compose*.yml` host ports; and
+   whether something listens there now (`curl -s -o /dev/null -w '%{http_code}' http://localhost:<port>`,
+   any answer but `000` means taken). On a clash, don't offer the default as is: offer the same
+   service on a free port instead (self-hosted Langfuse: map it in its docker-compose,
+   `"3100:3000"`, and use `http://localhost:3100`), name the app that holds the port, and record
+   the chosen port in the host.
 2. **Record the decision** in `.harness/profile.yaml` (and `shared.observability` if the user
    agreed): `observability: {status: configured, provider: <p>, host: <host>, decided: <today>}`.
 3. **Set it up for this surface** — never ask for a key in chat, never put one in a committed file:
@@ -96,8 +133,13 @@ Shared by Step 2 and Reconfigure mode; `<p>` = the chosen entry in the registry'
      `claude plugin install langfuse-observability@langfuse-observability --config LANGFUSE_BASE_URL=<host>`
      (only the non-secret URL goes in `--config`). The keys are entered by the user with
      `/plugin configure langfuse-observability@langfuse-observability` — the plugin stores the secret
-     in the OS keychain, so **`.env.harness` is not used on this surface**. Say plainly that
-     `--config LANGFUSE_SECRET_KEY=…` would leak the secret to shell history and the process list.
+     in the OS keychain, so **`.env.harness` is not used on this surface**. Give the user exactly
+     those two commands. **Never write out a `--config` form that carries a key, not even as a
+     warning or with a placeholder**: a live trial copied such an example, first with the literal
+     `sk-lf-YOUR_SECRET_KEY` placeholder and then with the real secret, which then sat in shell
+     history. Say only that keys go in through `/plugin configure`, never on a command line. If a
+     key was already passed on a command line, tell the user to rotate it in Langfuse (project
+     settings → API keys) and remove it from their shell history.
      Then: restart Claude Code (the hook loads at startup). Record the component
      `langfuse-observability@langfuse-observability` in the lockfile; if the `claude` CLI is
      unavailable, print the commands and record `pending-manual`.
@@ -185,7 +227,11 @@ Read `.harness/profile.yaml` (guard: must exist — run `/harness-init` first) a
   - one row per adapter in `evals.adapters`, from `evals.adapters.<name>` in the registry, kind
     `eval-adapter`, labeled "chosen at init". Never add an adapter the user did not pick; mention
     the others exist.
-  - **eval CI** row (only with product evals): "Add the eval workflow (PR: code checks, no judge,
+  - **No AI feature yet** (`evals.ai_features` empty, and `/harness-scan` found no LLM SDK that is
+    called): the product-evals row is the scaffold only (runner + empty `evals/`). Add no judge, no
+    adapter rows, no eval CI row, no eval dependency and no judge-key secret; say they come with the
+    first AI feature's REQ (`/harness-eval new-feature`).
+  - **eval CI** row (only with product evals and at least one AI feature): "Add the eval workflow (PR: code checks, no judge,
     $5 cap; manual full run: $15)" — neutral, GitHub Actions only.
 - **shell lint** (not a plugin — `lint.shell` in the registry) → if `/harness-scan`'s evidence shows
   `SHELL SCRIPTS count` > 0: one row, "Lint shell scripts with shellcheck (`tools/harness/lint-shell.sh`)",
@@ -204,13 +250,23 @@ Read `.harness/profile.yaml` (guard: must exist — run `/harness-init` first) a
   Graphify (Graphify-Labs/graphify — CLI + `/graphify` skill, not MCP-first: `uv tool install
   graphifyy` then `graphify install --project`), **Sourcegraph** (remote MCP, Cloud or self-hosted —
   see Step 3b — `/harness-mem-sourcegraph` asks the connection questions and records `memory.sourcegraph`), or defer
+  — asked the same way as `/harness-init` Step 6: the four drivers are the four options and defer
+  goes through Other, so no driver is dropped by the four-option limit
 
 Present as a table: **component | why (profile key that triggered it) | source | install method**.
 Never recommend a name not present in the registry file — gaps are stated, not improvised.
 
 ## Step 2 — User selection
-AskUserQuestion with multiSelect over the manifest (group: methodology / stack / cloud /
-core / observability / memory / conventions / evals / lint). Default-recommend the `always` group, the conventions row and the shell-lint row; everything else neutral.
+Show the Step 1 table first, then ask. Default-recommend the `always` group, the conventions row and
+the shell-lint row; everything else neutral. The manifest has far more rows than one question can
+hold (four options at most; a live trial got one long multi-select wall instead):
+1. One single-select question: **Install the recommended set** (recommended; name the rows in the
+   option description, in a few words) / **Choose group by group** / **Skip installing for now**.
+2. Only for "group by group": one multiSelect per group that has rows (methodology / stack / cloud /
+   core / observability / memory / conventions / evals / lint), at most four rows per question (split a
+   bigger group), up to four questions per AskUserQuestion call. Skip groups with no rows.
+3. Questions that a row needs anyway (the Graphify update hook, the memory driver) ride along in the
+   same batch, so the user answers once.
 
 ## Step 3 — Install (only selected items)
 For each selected component, by `kind`:
@@ -260,6 +316,54 @@ For each selected component, by `kind`:
 - **mcp**: render the needed entries from `tools/harness/templates/mcp.json.tmpl` into the project's
   `.mcp.json` (merge — never clobber existing servers; secrets stay `${VAR}` references
   to `.env.harness`).
+- **Credentials a plugin's MCP server reads from the environment.** Some plugins' servers put an
+  environment variable straight into a header, and an unset variable fails as a bad auth header,
+  not as a clear "missing token". In a live trial the official `github` plugin
+  (`Authorization: Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}`) failed that way and the agent fell back to
+  `gh`. After installing such a plugin, check the variable is set in this session's environment
+  (`[ -n "${GITHUB_PERSONAL_ACCESS_TOKEN:-}" ]`, never print its value). If it isn't, tell the user
+  to set it in the shell profile Claude Code starts from (for GitHub, with the `gh` CLI logged in:
+  `export GITHUB_PERSONAL_ACCESS_TOKEN="$(gh auth token)"`) and to restart Claude Code; record the
+  component `pending-manual` until then. Say that `gh` works meanwhile.
+
+## Step 3a — Keep the project's own format checks green
+The harness adds files the project's formatter never saw (`.harness/`, `evals/`, `AGENTS.md`,
+`CLAUDE.md`, `.claude/`, `graphify-out/`). In a live trial the app's `prettier --check` failed on
+them, and on CRLF working copies (`core.autocrlf=true` on Windows), until the user fixed it by hand.
+Per unit:
+1. **Prettier configured** (a `.prettierrc*`, a `prettier` key in `package.json`, or a script that runs
+   `prettier --check`): keep this managed block in the unit's `.prettierignore` (create the file if
+   missing; replace only the block, keep the user's lines):
+   ```
+   # >>> se-harness (managed by /harness-bootstrap; edit outside this block)
+   .harness/
+   tools/harness/
+   .claude/
+   <evals.dir>/
+   graphify-out/
+   AGENTS.md
+   CLAUDE.md
+   *.seaa.*
+   # <<< se-harness
+   ```
+   Leave `<evals.dir>/` out when no evals were scaffolded. Other formatters that check every file
+   (e.g. markdownlint, Biome, dprint): add the same paths to their ignore file the same way.
+2. **Line endings** (Windows, or `git config core.autocrlf` is `true`): the harness writes LF. Offer
+   (recommended) a managed block in the repo's `.gitattributes` so its files stay LF in every
+   working copy and stop showing "LF will be replaced by CRLF" warnings:
+   ```
+   # >>> se-harness (managed by /harness-bootstrap; edit outside this block)
+   .harness/** text eol=lf
+   tools/harness/** text eol=lf
+   *.sh text eol=lf
+   AGENTS.md text eol=lf
+   CLAUDE.md text eol=lf
+   # <<< se-harness
+   ```
+   If the app's own files also fail the check on CRLF, mention Prettier's `"endOfLine": "auto"`
+   as the user's choice; don't change their formatter config yourself.
+3. Run the project's format check once (if it has one) and report the result. Show the blocks you
+   wrote; don't commit them unasked.
 
 ## Step 3b — Sourcegraph (only if `memory.structural_driver` is sourcegraph)
 Nothing is installed and nothing is indexed by se-harness: Sourcegraph hosts the MCP server and the
@@ -278,15 +382,15 @@ connection.
    receiving updates — say so).
 2. Project-specific quality gates beyond the built-ins (gate-check, org-validate): point the
    user at the `hookify` plugin for authoring extra rules as hooks.
-3. **Graphify selected and installed this run**: offer to wire
-   `tools/harness/graphify-update-hook.sh` as a PostToolUse(Bash) hook for this
-   repo, the same way this surface registers its other project-level hooks. It only runs the
-   cheap incremental `graphify update . --no-cluster` after a commit, in the background, and
-   no-ops instantly for any repo that didn't choose Graphify — it's opt-in per repo
-   (ECC "composable" doctrine), never bundled into the plugin's own global hooks.json.
-   Mention plainly that it can't cover the workspace-level merge (a hook only sees the repo its
-   session is in) — `/harness-mem-graphify`'s own "Keeping this fresh automatically" section
-   covers that gap and what to do about it.
+3. **Graphify selected and installed this run**: the post-commit update hook is part of the
+   Graphify setup, not a leftover "optional" item for the end report. Ask about it in the same
+   confirmation as the `/harness-mem-graphify` hand-off, recommended. On yes, wire it with
+   `/harness-mem-graphify`'s **"Post-commit update hook"** section, which has the exact steps.
+   It is a git `post-commit` hook, so it sees the user's own commits as well as the agent's, and
+   it only runs the cheap incremental `graphify update . --no-cluster`, in the background. It is opt-in
+   per repo (ECC "composable" doctrine), never bundled into the plugin's own global hooks.json.
+   Say plainly that it keeps each unit's graph fresh but not the merged workspace graph: that
+   still needs `/harness-mem-graphify` with no `repo_name`.
 4. **Shell lint** (selected): copy `tools/harness/lint-shell.sh` to
    `tools/harness/lint-shell.sh` (never overwrite an edited copy) and run it once:
    `bash tools/harness/lint-shell.sh`. Findings on day one are normal — report the count, don't fix

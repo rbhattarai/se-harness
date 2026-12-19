@@ -59,7 +59,8 @@
     "azure":      { "plugins": ["azure"] },
     "gcp":        { "plugins": [], "note": "no umbrella GCP plugin — per-service (cloud-sql-*, bigquery, alloydb) chosen by stack" },
     "vercel":     { "plugins": [], "note": "no official plugin as of 2026-07 — Vercel MCP via .mcp.json" },
-    "cloudflare": { "plugins": ["cloudflare"] }
+    "cloudflare": { "plugins": ["cloudflare"] },
+    "oci":        { "plugins": [], "note": "Oracle Cloud Infrastructure: no marketplace plugin as of 2026-12; deploys stay behind the irreversible gate (terraform, kubectl, helm)" }
   },
   "always": {
     "plugins": ["code-review", "commit-commands", "context7"],
@@ -118,7 +119,7 @@
             "requires": "uv on PATH, or python3 >= 3.10 with langfuse>=4.7,<5",
             "restart_required": true,
             "keys_in_env_harness": false,
-            "note": "`claude plugin install ... --config LANGFUSE_SECRET_KEY=...` also works but puts the secret in shell history and the process list - prefer /plugin configure (interactive) and pass only the non-secret LANGFUSE_BASE_URL via --config."
+            "note": "Pass only the non-secret LANGFUSE_BASE_URL via --config. Keys go in only through /plugin configure (OS keychain). Never show the user a --config form carrying a key, even as a warning: a live trial copied one into shell history."
           },
           "copilot": {
             "kind": "otel-env",
@@ -192,7 +193,7 @@
   },
   "sources": {
     "jira_or_confluence": { "plugins": ["atlassian"] },
-    "github":             { "plugins": ["github"] },
+    "github":             { "plugins": ["github"], "env": ["GITHUB_PERSONAL_ACCESS_TOKEN"], "note": "the plugin's MCP server sends Authorization: Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}; unset, it fails as a bad auth header. Set it in the shell Claude Code starts from (e.g. from gh auth token) and restart." },
     "gitlab":             { "plugins": ["gitlab"] },
     "linear":             { "plugins": ["linear"] },
     "figma_design_system": { "plugins": ["figma"], "note": "only when org has a Figma design system (B11)" }

@@ -82,7 +82,15 @@ fi
 # No harness in this repo → not our business.
 [ -d ".harness/requirements" ] || exit 0
 
-APPROVE_CMD="bash $(cd "$HERE" && pwd)/approve-requirement.sh"
+# The command a human runs. A project with the stable launcher gets that (the plugin cache path
+# carries the plugin version and stops existing after an update); else the absolute path.
+if [ -f tools/harness/se-harness.sh ]; then
+  APPROVE_CMD="bash tools/harness/se-harness.sh approve-requirement"
+  EVAL_APPROVE_CMD="bash tools/harness/se-harness.sh approve-eval-change"
+else
+  APPROVE_CMD="bash $(cd "$HERE" && pwd)/approve-requirement.sh"
+  EVAL_APPROVE_CMD="bash $(cd "$HERE" && pwd)/approve-eval-change.sh"
+fi
 case "${IRR_KIND:-}" in pr) WHAT="PR" ;; merge) WHAT="merge" ;; push) WHAT="push" ;; *) WHAT="deploy/publish" ;; esac
 
 block() {   # block <log reason> <message lines...>
@@ -194,7 +202,7 @@ if [ -f "$HERE/eval-approval.sh" ]; then
   if [ -n "$UNAPPROVED" ]; then
     block "eval rubric not human-approved: $UNAPPROVED" \
       "BLOCKED by se-harness gate: an AI-eval rubric has no valid human approval (${UNAPPROVED% })." \
-      "no-record/stale = never approved, or edited since. Show the user the rubric and ask them to run, in their own terminal: bash $(cd "$HERE" && pwd)/approve-eval-change.sh rubric <feature>"
+      "no-record/stale = never approved, or edited since. Show the user the rubric and ask them to run, in their own terminal: $EVAL_APPROVE_CMD rubric <feature>"
   fi
 elif [ -f evals/eval.config.json ] || [ -f .harness/evals/eval.config.json ]; then
   block "eval-approval.sh missing" \

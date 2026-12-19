@@ -26,7 +26,7 @@ stack:                      # detected by /harness-scan or chosen at init
 devops:
   ci: ""                    # e.g. github-actions
   containers: docker-compose
-cloud: ""                   # aws | azure | gcp | vercel — drives the deploy plugin choice
+cloud: ""                   # aws | azure | gcp | oci | vercel | cloudflare — drives the deploy plugin choice
 
 org:                        # organization context (A1 intake; compose-first, A5 #7)
   internal_libraries: []    # - { name: "@acme/ui", registry: "npm:@acme", purpose: "design-system components" }
@@ -61,6 +61,9 @@ memory:                     # tier-1 (structural) ONLY — phase 4. Tiers 2/3 ar
   codegraph:                # only meaningful when structural_driver is codegraph. See /harness-mem-codegraph.
     variant: null           # colbymchenry (codegraph CLI, .codegraph/ SQLite) | codegraph-ai (codegraph-server, RocksDB)
     telemetry: null         # on | off - colbymchenry/codegraph sends telemetry unless turned off; recorded, never assumed
+  graphify:                 # only meaningful when structural_driver is graphify. See /harness-mem-graphify.
+    llm_labels: false       # true only after the user agreed that symbol/file names go to their LLM provider;
+                             # false = every graphify command runs with GRAPHIFY_BACKEND=none
   codebase_memory:          # only meaningful when structural_driver is codebase-memory-mcp. See /harness-mem-codebase-memory.
     index_mode: full        # full | moderate | fast  (cross-repo linking is offered separately, workspace only)
   sourcegraph:              # only meaningful when structural_driver is sourcegraph (remote MCP; nothing installed locally).
