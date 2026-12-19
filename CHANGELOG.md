@@ -7,6 +7,8 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-12-19
+
 ### Fixed
 - **`/harness-init` lost Sourcegraph from the structural-memory question.** There are four drivers plus
   defer, and the question tool shows only four options plus Other, so one was dropped. The four drivers
