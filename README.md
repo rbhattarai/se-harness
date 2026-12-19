@@ -345,9 +345,17 @@ new and has not yet been run end to end on a real project. Spec Kit and BMAD hav
 
 ## Status
 
-**[v1.5.1](https://github.com/rbhattarai/se-harness/releases/tag/v1.5.1)** is the current
-release: seventeen commands, a 13-agent roster, a 562-test suite in CI, and a separate local eval suite
-(below). v1.5.1 added **EGM** ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model))
+**[v1.6.0](https://github.com/rbhattarai/se-harness/releases/tag/v1.6.0)** is the current
+release: seventeen commands, a 13-agent roster, a 601-test suite in CI, and a separate local eval suite
+(below). v1.6.0 has the fixes from the first full trial install on a two-app mono-repo:
+- a git **post-commit hook** that keeps Graphify's graph fresh after every commit, the user's included;
+- app-only graphs;
+- intended contract changes declared in the REQ and covered by the approval;
+- a stable approval launcher (`tools/harness/se-harness.sh`);
+- `--unit <name>` for per-app runs from the workspace root;
+- tighter question design, bootstrap checks (ports, secrets, formatter, credentials) and a goal-loop preflight.
+
+v1.5.1 added **EGM** ([Elephant-Goldfish Model](https://github.com/google/elephant-goldfish-model))
 as a methodology `/harness-goal` delegates to: an EGM design doc drafted from the grilled goal, a
 fresh-context goldfish review before Gate 1, an approval that fingerprints the design, and EGM's drift
 report on the merged code (`/harness-methodology-egm` handles setup). v1.5.0 added **AI evals for the projects the harness sets up** (`/harness-eval`,
