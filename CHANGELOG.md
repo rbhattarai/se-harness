@@ -7,6 +7,8 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-12-21
+
 Fixes from the second full trial (a fresh 1.6.0 install in a mono-repo).
 
 ### Fixed

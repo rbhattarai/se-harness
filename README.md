@@ -345,9 +345,16 @@ new and has not yet been run end to end on a real project. Spec Kit and BMAD hav
 
 ## Status
 
-**[v1.6.0](https://github.com/rbhattarai/se-harness/releases/tag/v1.6.0)** is the current
-release: seventeen commands, a 13-agent roster, a 601-test suite in CI, and a separate local eval suite
-(below). v1.6.0 has the fixes from the first full trial install on a two-app mono-repo:
+**[v1.7.0](https://github.com/rbhattarai/se-harness/releases/tag/v1.7.0)** is the current
+release: seventeen commands, a 13-agent roster, a 649-test suite in CI, and a separate local eval suite
+(below). v1.7.0 has the fixes from the second full trial install, on a fresh copy of the same mono-repo:
+- a **run log that needs evidence**: a phase is done only after it started, with a file or commit to show for it;
+- an approval guard that reads only the shell code, so commit messages and heredocs no longer trip it;
+- contract checks that cover globs and shared data files, and warn when relationships have no contracts;
+- `render-template.sh` for AGENTS.md/CLAUDE.md, `yaml-flat.sh` for YAML, `transcribe.sh` for video;
+- setup on its own branch with a PR, a `verify:` recipe in the profile, and `/harness-goal close` after the merge.
+
+v1.6.0 had the fixes from the first full trial install on a two-app mono-repo:
 - a git **post-commit hook** that keeps Graphify's graph fresh after every commit, the user's included;
 - app-only graphs;
 - intended contract changes declared in the REQ and covered by the approval;
