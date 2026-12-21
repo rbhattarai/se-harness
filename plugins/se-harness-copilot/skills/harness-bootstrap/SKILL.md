@@ -22,6 +22,22 @@ each of these, so:
   nothing means none; say so in the question text.
 - **Short questions.** One or two sentences. Put evidence, tables and long descriptions in your
   message before the question, and keep each option's description to one line.
+- **Each option says what it does, so the user can choose from the question alone.** Use the
+  consequence, not a label ("Scaffold evals/ now: no cost until you add a feature", not "Now"). If
+  an option needs more than a line (what it installs, what it costs, what it changes later), explain
+  it in your message *before* the question. A live trial's user had to ask for the eval options in
+  full, and the question was asked twice.
+
+## Tools: the shipped scripts, not your own
+Write and check harness files only with the plugin's scripts:
+- `render-template.sh` renders AGENTS.md and CLAUDE.md, and `render-block.sh` splices the result.
+- `yaml-flat.sh` reads a profile or manifest; `workspace-validate.sh` (`--profile` for one profile) checks them.
+- `run-state.sh` and `doc-extract.sh` do what their names say.
+
+Don't write python or node generators, or ad-hoc `assert` edit scripts, for these files. A live trial
+did, and one of them mishandled a template section. For anything else that needs python, first check that
+`python -c pass` really runs: on Windows `python` is often the Microsoft Store stub, and PyYAML is
+often missing.
 
 ## `--unit <name>` — run for one unit from the workspace root
 Lets a session opened at a workspace or mono-repo root run this command for one unit, without
@@ -360,8 +376,20 @@ Per unit:
    CLAUDE.md text eol=lf
    # <<< se-harness
    ```
-   If the app's own files also fail the check on CRLF, mention Prettier's `"endOfLine": "auto"`
-   as the user's choice; don't change their formatter config yourself.
+   **The app's own files** can fail the same way: the repo stores LF, the Windows checkout has CRLF
+   (`git ls-files --eol` shows `i/lf w/crlf`), and the formatter wants LF. A live trial left
+   `prettier --check` red on every app file, and the goal loop later accepted that as a "known
+   issue", so a failing check became normal. When you see it, ask once (AskUserQuestion), with
+   the consequence in each option:
+   - **Make the repo LF everywhere** (recommended when the team's tools are fine with LF): add
+     `* text=auto eol=lf` *above* the managed block. Existing files keep CRLF in this working copy
+     until they're checked out again; if `git status` is clean, offer to refresh them now with
+     `git rm -r --cached -q . && git reset -q --hard` and say plainly that this rewrites every
+     tracked file in the working copy. Never run it on a dirty tree.
+   - **Let the formatter accept either** (`"endOfLine": "auto"` in the Prettier config). It's
+     the smallest change, and the files stay as they are.
+   - **Leave it**: the format check stays red, and the goal loop will report that as a failure.
+   Make only the change the user picks; it's their config.
 3. Run the project's format check once (if it has one) and report the result. Show the blocks you
    wrote; don't commit them unasked.
 
@@ -400,7 +428,7 @@ connection.
    `bash tools/harness/lint-shell.sh --strict` — shellcheck ships on `ubuntu-latest`, and `--strict`
    makes CI fail rather than quietly fall back.
 5. Re-render AGENTS.md/CLAUDE.md blocks via
-   `bash tools/harness/render-block.sh <target> <block-file>` so the generated
+   `bash tools/harness/render-block.sh <target> <block-file>`, with the block from `render-template.sh --inner` exactly as `/harness-init` Step 7 item 6 shows (never rendered by hand) so the generated
    block reflects what's now installed.
    If it exits **3**, the generated block was hand-edited since the last render and was left
    untouched (`<target>.seaa.proposed` holds the new version): show the user a diff of the two,
@@ -477,6 +505,13 @@ Installed / pending-manual / fallback / declined table; exact manual commands fo
 If shell lint is `fallback`, repeat it here in one line above the table ("shellcheck didn't install —
 shell lint is syntax-only (`bash -n`) until you run: <command>"), even though Step 3 already said it;
 then a **Next commands** list built from what happened, in this order, only the lines that apply:
+0. **Get the setup onto the default branch first.** If the harness files aren't committed on the
+   default branch yet, offer (AskUserQuestion) to commit them on a `chore/se-harness-setup` branch
+   and open a PR (recommended), or to leave them for the user to commit. List the files to commit
+   and the ones never to commit (`.env.harness`, `*.graphify-bak`, `graphify-out/`). Say why it
+   matters: every `/harness-goal` branch starts from the default branch, so until this setup is
+   merged, each REQ's PR either carries the setup commit or lacks the harness. A live trial's first
+   REQ PR carried the whole setup for this reason. Never push or merge without the user's yes.
 1. `/harness-mem-codebase-memory` or `/harness-mem-codegraph` — if that is the driver and the install,
    registration or first index did not complete (declined, or a unit failed).
    `/harness-mem-sourcegraph` — if the driver is Sourcegraph and the connection is not yet proved

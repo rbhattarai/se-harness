@@ -4,6 +4,7 @@
 
 project:
   name: ""
+  description: ""           # one or two sentences: what it is, who uses it (AGENTS.md's intro)
   type: existing            # new | existing
   topology: single          # single | mono-repo | modulith | multi-repo | hybrid
                              # (see workspace.yaml for every value except single)
@@ -113,6 +114,12 @@ lint:
     status: unset           # unset | installed | fallback | declined
     checker: ""             # shellcheck | "bash -n" (fallback: shellcheck failed to install)
     script: tools/harness/lint-shell.sh
+
+verify:                     # /harness-goal step 8 (local verify): the recipe, so every REQ runs the same check
+  command: ""               # e.g. "bash tools/harness/verify.sh": starts the app on a scratch copy of
+                             # local data, smoke-checks it, stops what it started. Empty = the goal loop
+                             # works it out, then offers to save what worked here.
+  notes: ""                 # anything the command can't encode (a login, a seed step)
 
 gate:                       # HITL gate enforcement (gate-check.sh). Approval itself is always a human
                              # record: .harness/approvals/REQ-NNN.approval, written by approve-requirement.sh.

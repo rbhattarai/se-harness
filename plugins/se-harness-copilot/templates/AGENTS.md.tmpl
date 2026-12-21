@@ -5,11 +5,13 @@
 
 {{project.description}}
 
-{{#org.guardrails}}
+{{#org.guardrails?}}
 ## Guardrails
 <!-- Whole section omitted when org.guardrails is empty. Org policy; a soft instruction, not a security control. -->
+{{#org.guardrails}}
 - {{.}}
 {{/org.guardrails}}
+{{/org.guardrails?}}
 
 ## Stack
 - Languages: {{stack.languages}}

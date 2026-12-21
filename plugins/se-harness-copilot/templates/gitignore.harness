@@ -13,3 +13,5 @@
 .harness/runs/ACTIVE
 # Last shell-lint result in THIS checkout (lint-shell.sh: which checker ran — shellcheck or the bash -n fallback)
 .harness/state/
+# Backups Graphify's installer leaves beside the files it edits (.claude/settings.json.graphify-bak)
+*.graphify-bak

@@ -7,6 +7,48 @@ versions follow [SemVer](https://semver.org/). Full release notes for tagged ver
 
 ## [Unreleased]
 
+Fixes from the second full trial (a fresh 1.6.0 install in a mono-repo).
+
+### Fixed
+- **The approval guard blocked ordinary commands.** It matched script names and `>` anywhere in the
+  command text, so it blocked a commit whose trailer had `<noreply@…>` in it and a heredoc that only
+  mentioned `approve-eval-change`. It now reads only the shell code: quoted text and heredoc bodies
+  are left out, and running the scripts directly, through `$VAR` or through the launcher is still
+  blocked.
+- **`contract-check` passed when nothing was checked.** It now matches globs, skips the placeholder
+  contract, reads CRLF manifests with inline comments, and covers `kind: shared-data` files. It warns
+  when the manifest lists cross-unit relationships but no contracts.
+- **`workspace-validate` failed on inline comments and CRLF manifests.** It now reads YAML through the
+  new `yaml-flat.sh`. A new `--profile` mode checks a profile's enum values, and a mono-repo's unit
+  profiles are checked automatically.
+- **`eval-run.sh scaffold` copied the eval CI workflow** even with no AI feature. The workflow is now
+  added only when eval CI is chosen.
+- **The Graphify hook didn't refresh the merged workspace graph** at a mono-repo root. It now updates
+  the units a commit touched, then merges the workspace graph in the background.
+
+### Added
+- **The run log needs evidence.** In `run-state.sh`, `done` needs an earlier `started`, and the
+  artifact phases need `--evidence <file|commit:SHA>` that exists. `skipped` and `failed` need a
+  reason. gate3 can be `not-applicable`, with a reason. The summary shows how long each phase took.
+- **`render-template.sh`** renders AGENTS.md and CLAUDE.md from the profile. The commands use it
+  instead of rendering by hand. Shared values fall back to `workspace.yaml`. An unknown tag is an error.
+- **`transcribe.sh`** transcribes video with the faster-whisper that Graphify's `[video]` extra
+  installs, and takes a glossary of domain terms.
+- **`doc-extract.sh --check-tools` and `--first-page`.** The first reports which extractors are
+  installed, including Poppler installed by winget but not on PATH. The second reads a long PDF in
+  parts. A partial read is recorded in the wiki manifest.
+- **A `verify:` recipe in the profile** that `/harness-goal` step 8 runs, and offers to save after
+  working one out.
+- **`/harness-goal close REQ-NNN`**, run on the default branch after the merge. Size-S goals take the
+  direct path. The format check must pass the way the project's own script runs it.
+- **Setup lands on a branch with a PR**, and the goal loop says so when setup isn't on the default
+  branch yet. Bootstrap asks how to handle line endings.
+- **Code that already breaks a guardrail**, such as a committed key file, is listed under "Needs
+  fixing" and added to the scratchpad.
+- Question options now say what each choice does. Init reports whether the plugins are enabled. The
+  wiki notes that its REST fallback can't reach Xray test steps. Graphify setup documents the installer's
+  side effects and the 0.9.x commands.
+
 ## [1.6.0] — 2026-12-19
 
 ### Fixed

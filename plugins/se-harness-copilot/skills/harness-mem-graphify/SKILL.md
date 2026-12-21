@@ -73,19 +73,40 @@ Never install or run Graphify for a unit that didn't choose it:
      `graphify install --help`/its own docs confirm as current) — skip asking if so. If not,
      ask once, explicitly: install the `graphifyy[video]` extra to transcribe and index NAS
      video recordings (pulls in faster-whisper; this is a real, non-trivial download — say so).
-     Only on approval: `uv tool install "graphifyy[video]"` (same private-index handling as
-     above if `shared.package_index` is set). Declining is valid and the default — this command
+     Only on approval: `uv tool install --reinstall "graphifyy[video]"` (same private-index
+     handling as above if `shared.package_index` is set). Keep `--reinstall`: when Graphify is
+     already installed, a plain `uv tool install "graphifyy[video]"` says "already installed" and
+     adds nothing, which is what a live trial hit. Then prove the extra is there in Graphify's own
+     environment, not the system python:
+     `"$(uv tool dir)/graphifyy/Scripts/python.exe" -c "import faster_whisper"` on Windows, or
+     `"$(uv tool dir)/graphifyy/bin/python" -c "import faster_whisper"` elsewhere. If the import
+     fails, report it, and don't record the extra as installed. Declining is valid and the default — this command
      still does the plain code-graph work either way; nothing below depends on this extra being
      present. Record whichever outcome (installed / declined / already present) in the unit's
      `.harness/agentstack.lock` note for the `graphify` component, so later runs don't re-ask
      after a decline without the user changing their mind explicitly.
-6. Verify `graphify --version` before processing any unit.
+6. Verify `graphify --version` before processing any unit, and say which version it is. The
+   commands below were checked against Graphify **0.9.x**. On another version, check each
+   subcommand against `graphify --help` before using it. Never trust a subcommand's own `--help`:
+   in 0.9.130, `graphify merge-graphs --help` exits 2 and prints only "Run 'graphify --help'".
+   If a command below doesn't exist in the installed version, stop that step and report it
+   rather than improvising a replacement.
 7. For each unit missing its own project-level Graphify skill, run `graphify install --project`
    (let it auto-detect the ecosystem) — or, if auto-detection picks wrong, the explicit flag for
    this session's surface (Copilot CLI/VS Code vs Claude Code; check `graphify install --help`
    for current flag names rather than guessing — a live trial found a bare `windows` platform
    value wires Claude Code, not VS Code Copilot, so don't assume the obvious-looking name is
    right). Keep any existing skill files; never overwrite a unit's own customizations.
+   **What the installer changes besides the skill** (0.9.x, seen in a live trial). Check each item
+   and report it:
+   - It adds advisory `graphify hook-guard` hooks to the unit's `.claude/settings.json` and leaves
+     a `settings.json.graphify-bak` copy beside it. Diff the two, and confirm the se-harness
+     permission rules and hooks are all still there. The `*.graphify-bak` files are git-ignored by
+     the harness's `.gitignore` block; delete them once the diff looks right.
+   - It creates `.claude/CLAUDE.md` and adds a graphify section to `CLAUDE.md`. Run
+     `bash tools/harness/render-block.sh --check CLAUDE.md` and expect `clean`. If it
+     says `modified`, the installer wrote inside the managed block: move its lines below the
+     END marker, then re-render the block.
 8. Record a successful install in that unit's `.harness/agentstack.lock` (`components`): name
    `graphify`, source `Graphify-Labs/graphify (PyPI: graphifyy)`, installed version, install
    method, today's date, status `installed`. Never flip a prior `declined` status without the
@@ -142,7 +163,11 @@ For each unit:
    - `.graphifyignore` is a normal repo file, the scope the team agreed on. Say it was created or
      changed so the user can commit it. Never stage or commit it yourself.
 4. Preserve the unit's existing `.graphify_labels.json` — it may hold human-curated labels;
-   never overwrite a non-placeholder label with a guess.
+   never overwrite a non-placeholder label with a guess. Graphify 0.9.x keeps it at
+   `graphify-out/.graphify_labels.json`, with a `.graphify_labels.json.sig` beside it; older
+   versions kept it at the unit root. Look in both places (`find . -name .graphify_labels.json
+   -not -path '*/node_modules/*'`) before deciding there is none. Every mention of
+   `.graphify_labels.json` below means the file you found.
 5. Build or update the graph:
    - **No `graphify-out/graph.json` yet** → the full build, `graphify extract . --code-only
      --no-cluster`.
@@ -182,7 +207,10 @@ Only when more than one unit was in scope (skip entirely for a single-repo run).
 shared index from every unit that actually has a graph — don't require all of them to, and
 don't clone anything missing.
 
-1. Merge every available `<unit>/graphify-out/graph.json` with `graphify merge-graphs`.
+1. Merge every available `<unit>/graphify-out/graph.json` with `graphify merge-graphs`:
+   `GRAPHIFY_BACKEND=none graphify merge-graphs <unit-a>/graphify-out/graph.json
+   <unit-b>/graphify-out/graph.json … --out <file>` (the 0.9.x form; there's no useful
+   `merge-graphs --help`, see Step 2 point 6).
 2. Write the canonical merged database to `graphify-out/graph.json` at the workspace root. If
    this is a new destination, preserve any existing differently-named merged graph already
    there rather than deleting/renaming it. If the canonical destination already exists, keep a
@@ -260,9 +288,16 @@ itself once the git hook is installed, so the two never both run.
 Record the choice in the unit's `.harness/agentstack.lock` note for the `graphify` component
 (`update hook: git | agent-only | declined`), so a later run doesn't ask again.
 
-**What it can't do.** It keeps each unit's graph fresh, not the merged workspace graph. After a
-rebase, the graph catches up on the next commit or a run of this command. The full rebuild (this command)
-and the **workspace-level merge** are not something a commit hook should do. Re-run `/harness-mem-graphify` with no `repo_name`
-periodically, or point an external scheduler (cron, Windows Task Scheduler, a nightly CI
-workflow) at it from the workspace root, outside any agent session, if you want the merged
-workspace graph to stay fresh without a manual trigger.
+**The merged workspace graph.** At a mono-repo root whose `graphify-out/graph.json` exists (Step 4
+built it), the hook also re-merges that graph from every Graphify unit's graph once the units'
+refreshes finish. It runs in the background, one merge at a time, and goes through a temp file so
+a failed merge leaves the old graph in place. That keeps the merged *graph* current. The merged
+report, labels and HTML still come only from a run of this command, and so does a
+multi-repo workspace, whose units live in other checkouts. `SE_HARNESS_GRAPHIFY_MERGE=0` turns
+the merge off.
+
+**What it can't do.** After a rebase, the graphs catch up on the next commit or a run of this
+command. The full rebuild (cluster, label, export) isn't something a commit hook should do.
+Re-run `/harness-mem-graphify` with no `repo_name` periodically, or point an external scheduler
+(cron, Windows Task Scheduler, a nightly CI workflow) at it from the workspace root, outside any
+agent session, if you want the merged report and HTML to stay fresh without a manual trigger.

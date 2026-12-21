@@ -116,6 +116,83 @@ hook_parse() {
   return 0
 }
 
+# --- shell command → its code ------------------------------------------------------------------
+# hook_shell_code <command>   prints the command reduced to what the shell itself runs, on one line:
+#   - heredoc bodies are dropped (a `python - <<'EOF' … EOF` body is data, not commands)
+#   - quoted text containing whitespace or shell punctuation becomes Q (a commit message's
+#     `<noreply@…>` is not a redirect); quoted text without any is unquoted ("$P/x.sh" → $P/x.sh)
+#   - newlines outside quotes become `;`
+# A seatbelt-grade reduction, not a shell parser: the hooks use it to avoid flagging data as code.
+_HOOK_SHELL_CODE_AWK='
+{
+  line = $0; sub(/\r$/, "", line)
+  if (delim != "") { t = line; sub(/^\t+/, "", t); sub(/[ \t]+$/, "", t); if (t == delim) delim = ""; next }
+  buf = buf line "\n"
+  if (match(line, /(^|[^<])<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*/)) {
+    d = substr(line, RSTART, RLENGTH); sub(/^[^<]*<<-?[ \t]*["\047]?/, "", d); delim = d
+  }
+}
+END {
+  out = ""; n = length(buf); i = 1
+  while (i <= n) {
+    c = substr(buf, i, 1)
+    if (c == "\\") { out = out substr(buf, i, 2); i += 2; continue }
+    if (c == "\047" || c == "\"") {
+      q = c; j = i + 1; s = ""
+      while (j <= n) {
+        d = substr(buf, j, 1)
+        if (q == "\"" && d == "\\") { s = s substr(buf, j, 2); j += 2; continue }
+        if (d == q) break
+        s = s d; j++
+      }
+      if (s ~ /[ \t\n;&|<>()]/) out = out "Q"; else out = out s
+      i = j + 1; continue
+    }
+    if (c == "\n") c = ";"
+    out = out c; i++
+  }
+  print out
+}'
+hook_shell_code() {
+  local c="$1"
+  # The grep fallback leaves JSON newlines as a literal \n: make them real when there are none.
+  case "$c" in *$'\n'*) ;; *'\n'*) c=$(printf '%s' "$c" | sed 's/\\n/\
+/g') ;; esac
+  printf '%s\n' "$c" | awk "$_HOOK_SHELL_CODE_AWK"
+}
+
+# hook_runs <code> <name> [allowed-subcommand]
+#   0 when a simple command in <code> (from hook_shell_code) runs the script <name> (name.sh, a
+#   path ending in it, the se-harness.sh launcher's <name> subcommand, or a $VAR assigned to it
+#   earlier in the same command) with any first argument but [allowed-subcommand]. 1 otherwise.
+hook_runs() {
+  local code="$1" name="$2" allow="${3:-}" seg w vars=" " v
+  while IFS= read -r seg; do
+    set -f; # shellcheck disable=SC2086
+    set -- $seg; set +f
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        [A-Za-z_]*=*)
+          v="${1#*=}"; v="${v##*/}"; [ "${v%.sh}" = "$name" ] && vars="$vars${1%%=*} "
+          shift ;;
+        bash|sh|zsh|exec|command|env|nohup|time|sudo|source|.|then|do|else|if|while|until|'!'|-*) shift ;;
+        *) break ;;
+      esac
+    done
+    [ $# -gt 0 ] || continue
+    w="$1"
+    case "$w" in
+      '$'*) v="${w#\$}"; v="${v#\{}"; v="${v%\}}"; case "$vars" in *" $v "*) w="$name" ;; esac ;;
+    esac
+    w="${w##*/}"; w="${w%.sh}"
+    if [ "$w" = se-harness ]; then shift; w="${1:-}"; fi
+    [ "$w" = "$name" ] || continue
+    [ -n "$allow" ] && [ "${2:-}" = "$allow" ] && continue
+    return 0
+  done < <(printf '%s\n' "$code" | tr ';&|(){}`' '\n\n\n\n\n\n\n\n')
+  return 1
+}
+
 # --- decision log ------------------------------------------------------------------------------
 _hook_jstr() {   # raw -> JSON string body: truncate first (never split an escape), drop controls, escape
   local s="${1:0:300}"

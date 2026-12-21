@@ -21,6 +21,22 @@ each of these, so:
   nothing means none; say so in the question text.
 - **Short questions.** One or two sentences. Put evidence, tables and long descriptions in your
   message before the question, and keep each option's description to one line.
+- **Each option says what it does, so the user can choose from the question alone.** Use the
+  consequence, not a label ("Scaffold evals/ now: no cost until you add a feature", not "Now"). If
+  an option needs more than a line (what it installs, what it costs, what it changes later), explain
+  it in your message *before* the question. A live trial's user had to ask for the eval options in
+  full, and the question was asked twice.
+
+## Tools: the shipped scripts, not your own
+Write and check harness files only with the plugin's scripts:
+- `render-template.sh` renders AGENTS.md and CLAUDE.md, and `render-block.sh` splices the result.
+- `yaml-flat.sh` reads a profile or manifest; `workspace-validate.sh` (`--profile` for one profile) checks them.
+- `run-state.sh` and `doc-extract.sh` do what their names say.
+
+Don't write python or node generators, or ad-hoc `assert` edit scripts, for these files. A live trial
+did, and one of them mishandled a template section. For anything else that needs python, first check that
+`python -c pass` really runs: on Windows `python` is often the Microsoft Store stub, and PyYAML is
+often missing.
 
 ## Step 0 — Guard
 If `.harness/profile.yaml` already exists and `$ARGUMENTS` does not contain `--update`:
@@ -78,6 +94,18 @@ later step fail:
    `tools/harness/agents/` lets `/harness-export` run from the vendored scripts.
 6. The vendored `tools/harness/` is plain files that the repo-level hooks and scripts reference — it is
    normal to commit it with the repo.
+7. **Plugin state, reported once (Claude Code).** Before the interview, read what is already set
+   up, without changing anything: `claude plugin list` (installed plugins, and whether each is
+   enabled), plus `enabledPlugins` in `~/.claude/settings.json`, `.claude/settings.json` and
+   `.claude/settings.local.json` (each scope can turn a plugin on or off). Give one short table:
+   plugin | installed | enabled | where. Say plainly when:
+   - **se-harness itself is disabled, or missing from `enabledPlugins`, at this project's scope.**
+     Its hooks (gate-check, approval-guard) then don't run here. A live trial's working copy had
+     removed it, and nobody noticed. Recommend enabling it; don't edit settings unasked;
+   - a plugin bootstrap will recommend (code-review, commit-commands, context7, atlassian, github)
+     is installed but disabled. Bootstrap only needs to *enable* it, at project scope
+     (`claude plugin enable <plugin>@<marketplace> --scope project`), not install it again.
+   Bootstrap uses this table, so it doesn't have to rediscover it.
 
 ## Step 1 — Detect the setup target (workspace-orchestration plan §4.1)
 Run `git rev-parse --is-inside-work-tree`.
@@ -201,6 +229,19 @@ the evidence you present.
     the whole proposed list with the user before writing it; validate with
     `bash tools/harness/workspace-validate.sh workspace.yaml` before reporting
     success.
+  - **Contracts, from those relationships.** A relationship is only protected once its interface
+    is a registered contract: contract-check.sh reads `contracts:`, never `relationships:`. A live
+    trial had three evidenced relationships and `contracts: []`, so a change to the shared loan
+    status passed contract-check with nothing to check. For each confirmed `calls`,
+    `publishes-to` or `consumes-from` relationship, propose a contract whose `file:` is the
+    provider's interface: an OpenAPI/proto/event schema if one exists, otherwise the route or
+    payload-type file(s) the evidence cites (globs allowed). Confirm the list with the user like
+    the relationships.
+  - **Shared data files** (a data directory, a SQLite file or a JSON store that two or more units read
+    or write): ask who owns each one, with **one unit owns it, the others consume it** or **shared
+    by all of them** as the options. Don't leave it as an open question. Write the answer as an
+    `owns-data-for` relationship and as a `kind: shared-data` contract listing the data file and
+    the type files that define its records, so a change to either side is flagged.
   - **Loop into each detected unit**, same shape as Step 1b (the sibling-clone path): ask once
     whether to bootstrap every detected unit now (recommended), bootstrap specific ones (name
     them), or leave `workspace.yaml` as the only artifact for now and let the user `/harness-init`
@@ -430,7 +471,11 @@ inherit them; each unit keeps its own `ai_features` and cases.
 Order matters; use the exact mechanics below.
 
 1. **`.harness/profile.yaml`** — render from `tools/harness/templates/profile.yaml`
-   with all interview answers. Never put secrets here.
+   with all interview answers. Never put secrets here. Edit the template's lines in place (keep
+   its comments), then check it:
+   `bash tools/harness/workspace-validate.sh --profile .harness/profile.yaml`. It
+   needs no python or PyYAML, and it reports YAML errors with their line numbers and any
+   fixed-choice field with a value it doesn't allow. Fix the profile until it is clean.
 2. **`.env.harness`** — copy `tools/harness/templates/env.harness.example` **only if `.env.harness` doesn't
    already exist**; leave existing files untouched. This repo-level file is for this repo's own
    secrets only (cloud-provider creds matching its `cloud:` field, anything else repo-specific)
@@ -461,13 +506,22 @@ Order matters; use the exact mechanics below.
 5. **`.harness/org-rules.txt`** — one line per banned pair from the org answers:
    `banned:<never>:use <use> (<reason>)`. Empty file if none (the org-validate hook no-ops).
 6. **AGENTS.md and CLAUDE.md** — render the *inner* content of
-   `tools/harness/templates/AGENTS.md.tmpl` / `tools/harness/templates/CLAUDE.md.tmpl` (fill every `{{placeholder}}` from
-   the profile; drop sections whose data is empty; **do not include the marker lines** — the
-   splice script owns them). Write each rendered block to a temp file, then:
+   `tools/harness/templates/AGENTS.md.tmpl` / `tools/harness/templates/CLAUDE.md.tmpl`
+   with the renderer, never by hand and never with a generator script of your own (a live trial
+   wrote python generators that mishandled an inverted section). Write the profile first
+   (`project.description` included), then render each block to a temp file outside the repo and
+   splice it:
    ```
-   bash tools/harness/render-block.sh AGENTS.md <temp-agents-block>
-   bash tools/harness/render-block.sh CLAUDE.md <temp-claude-block>
+   bash tools/harness/render-template.sh --inner [--workspace ../workspace.yaml] \
+     tools/harness/templates/AGENTS.md.tmpl .harness/profile.yaml > <tmp>/agents.block
+   bash tools/harness/render-template.sh --inner [--workspace ../workspace.yaml] \
+     tools/harness/templates/CLAUDE.md.tmpl .harness/profile.yaml > <tmp>/claude.block
+   bash tools/harness/render-block.sh AGENTS.md <tmp>/agents.block
+   bash tools/harness/render-block.sh CLAUDE.md <tmp>/claude.block
    ```
+   Pass `--workspace` with the manifest's path in a workspace unit, so values the unit inherits
+   (methodology, org, Jira, the structural driver) come from `shared:`. The renderer exits 1 on a
+   YAML error in either file or on a tag it can't fill; fix the profile, never the output.
    This is the ONLY way to touch these files — never edit them directly, so hand-written
    content outside the markers survives. The script stamps `sha=<hash>` on the END marker so
    later syncs can tell a hand-edited block from an untouched one. On a `--update` re-run, exit
@@ -492,7 +546,10 @@ Order matters; use the exact mechanics below.
    commit messages), and that `lenient` restores "any approved REQ unlocks".
 
 ## Step 8 — Report & next steps
-Summarize what was created vs. skipped (already existed). Then:
+Summarize what was created vs. skipped (already existed). Anything you noticed that already breaks
+a guardrail the user just set (a committed key file under "never commit secrets") goes under
+**Needs fixing**, and as an open item in `.harness/memory/SCRATCHPAD.md`, the same way
+`/harness-scan` Step 5 records it. Then:
 - **Existing project** → "run `/harness-scan` to detect stack/devops/org conventions from the
   code, then `/harness-conventions` to write them up as per-area convention docs the agents follow" (Phase 2 — if not yet available, say so and note the profile can be completed manually).
 - **Memory**: if a structural driver was chosen in Step 6, bootstrap installs it and (for
@@ -506,3 +563,10 @@ Summarize what was created vs. skipped (already existed). Then:
 - Both → next: Phase 3 bootstrap (methodology + stack plugins + the structural-memory driver
   chosen in Step 6, if any), then `/harness-goal <goal>`.
 - Remind: fill `.env.harness`, commit `.harness/` + AGENTS.md/CLAUDE.md, DON'T commit `.env.harness`.
+  If Jira or Confluence is configured, say that `ATLASSIAN_BASE_URL` takes the bare site only
+  (`https://<site>.atlassian.net`): no `/wiki`, `/jira` or `/browse/...` from the browser bar. Say
+  also that `/harness-goal` and `/harness-mem-wiki` need the `atlassian` plugin enabled *and*
+  authorized (`/mcp`) to create stories and read Xray test steps.
+  Recommend committing the setup on a `chore/se-harness-setup` branch and merging it into the
+  default branch (through a PR) before the first `/harness-goal`, since REQ branches start from the
+  default branch. `/harness-bootstrap`'s report offers to do this once the setup is complete.

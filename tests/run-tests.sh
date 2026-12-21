@@ -1191,7 +1191,7 @@ check "org-validate: a dot in a pattern is literal" \
 
 # run-state: start, phases, resume, close
 (cd "$HXF" && bash "$HX/run-state.sh" start "csv export" && bash "$HX/run-state.sh" bind REQ-001 \
-  && bash "$HX/run-state.sh" phase grill "done" && bash "$HX/run-state.sh" phase deep-dive started) >/dev/null 2>&1
+  && bash "$HX/run-state.sh" phase grill started && bash "$HX/run-state.sh" phase grill "done" && bash "$HX/run-state.sh" phase deep-dive started) >/dev/null 2>&1
 check "run-state: resume names the unfinished phase" bash -c "cd '$HXF' && bash '$HX/run-state.sh' resume | grep -q 'resume deep-dive'"
 check "run-state: a second start while one is open is refused" bash -c "cd '$HXF' && ! bash '$HX/run-state.sh' start other 2>/dev/null"
 check "run-state: unknown phase is refused" bash -c "cd '$HXF' && ! bash '$HX/run-state.sh' phase bogus done 2>/dev/null"
@@ -1365,6 +1365,130 @@ check "goal: tracker/branch preflight, story transitions, test issue type, appro
   bash -c "f=$C/harness-goal.md; grep -q '### 0c. Tracker and branch readiness' \$f && grep -q 'Keep the story.s status moving' \$f && grep -q 'Test cases need a test issue type' \$f && grep -q 'Then commit the approval yourself' \$f && grep -q 'chore(memory): REQ-NNN session' \$f && grep -q 'close it as finished' \$f"
 check "AGENTS.md template: offer /harness-goal, never stash/switch unasked, scratch data" \
   bash -c "grep -q 'never build new work on another REQ' plugins/se-harness/templates/AGENTS.md.tmpl && grep -q 'scratch copy of any local data' plugins/se-harness/templates/AGENTS.md.tmpl"
+
+
+# --- trial-2 findings (fresh 1.6.0 install in demo-loan-app) ---
+T2=$(mktemp -d 2>/dev/null || mktemp -d -t seharness)
+# approval-guard reads code, not text: quoted words, commit messages and heredoc bodies don't trigger it
+mkdir -p "$T2/g/.harness/approvals" "$T2/g/.harness/requirements"
+agj() { ( cd "$T2/g" && "$PY" -c 'import json,sys; print(json.dumps({"tool_name":"Bash","tool_input":{"command":sys.argv[1]}}))' "$1" \
+  | bash "$SX/approval-guard.sh" >/dev/null 2>&1 ); echo $?; }
+check "guard: a commit message with <email> (a '>' in quotes) is allowed" \
+  test "$(agj 'git commit -m "feat: x
+
+Co-Authored-By: Bot <noreply@example.com>"')" = 0
+check "guard: a heredoc body that only mentions approve-eval-change is allowed" \
+  test "$(agj "$(printf 'cat > notes.md <<EOF\nrun approve-eval-change.sh later\nEOF')")" = 0
+check "guard: grep for the script name is allowed" test "$(agj 'grep -rn approve-requirement.sh docs/')" = 0
+check "guard: approve-requirement status is allowed" test "$(agj 'bash tools/harness/approve-requirement.sh status')" = 0
+check "guard: running it through a variable is blocked" \
+  test "$(agj 'S=tools/harness/approve-requirement.sh; bash $S REQ-1 --yes')" = 2
+check "guard: approve-eval-change run directly is blocked" test "$(agj 'bash x/approve-eval-change.sh feat')" = 2
+check "guard: a python heredoc writing an approval is blocked" \
+  test "$(agj "$(printf "python - <<EOF\nopen('.harness/approvals/REQ-1.approval','w').write('x')\nEOF")")" = 2
+check "guard: a redirect into .harness/approvals is still blocked" test "$(agj 'echo x > ".harness/approvals/f"')" = 2
+
+# run-state: the log needs evidence; gate3 can be not-applicable with a reason
+mkdir -p "$T2/r/.harness" && ( cd "$T2/r" && git init -q && bash "$SX/run-state.sh" start "t" ) >/dev/null 2>&1
+rs() { ( cd "$T2/r" && bash "$SX/run-state.sh" "$@" >/dev/null 2>&1 ); echo $?; }
+check "run-state: done without started is refused" test "$(rs phase grill "done")" != 0
+check "run-state: skipped without a note is refused" test "$(rs phase triage skipped)" != 0
+rs phase refine started >/dev/null
+check "run-state: done for an evidence phase without --evidence is refused" test "$(rs phase refine "done")" != 0
+check "run-state: --evidence that doesn't exist is refused" test "$(rs phase refine "done" --evidence nope.md)" != 0
+echo x > "$T2/r/REQ-001.md"
+check "run-state: done with real evidence is accepted" test "$(rs phase refine "done" --evidence REQ-001.md)" = 0
+check "run-state: gate3 not-applicable needs a reason" test "$(rs gate gate3 not-applicable)" != 0
+check "run-state: gate1 can't be not-applicable" test "$(rs gate gate1 not-applicable why)" != 0
+check "run-state: gate3 not-applicable with a reason is accepted" test "$(rs gate gate3 not-applicable 'library, nothing deploys')" = 0
+check "run-state: summary shows the evidence and the n/a reason" \
+  bash -c "cd '$T2/r' && out=\$(bash '$SX/run-state.sh' show) && printf '%s' \"\$out\" | grep -q 'REQ-001.md' && printf '%s' \"\$out\" | grep -q 'because'"
+
+# contract-check: globs, shared-data, CRLF manifest, and a warning when relationships have no contracts
+mkdir -p "$T2/c" && ( cd "$T2/c" && git init -q && git config user.email t@t && git config user.name t && git config core.autocrlf false \
+  && mkdir -p api data && echo a > api/v1.yaml && echo '[]' > data/loans.json \
+  && printf 'contracts:\r\n  - name: api   # the loan API\r\n    file: "api/*.yaml"\r\n    provider: a\r\n    consumers: [b]\r\n  - name: loans-store\r\n    kind: shared-data\r\n    file: data/loans.json\r\n    provider: a\r\n    consumers: [b]\r\n' > workspace.yaml \
+  && git add -A && git commit -qm init ) >/dev/null 2>&1
+CC_GLOB=$(cd "$T2/c" && echo b >> api/v1.yaml && git commit -qam g >/dev/null 2>&1; bash "$SX/contract-check.sh" HEAD~1 >/dev/null 2>&1; echo $?)
+CC_DATA=$(cd "$T2/c" && echo '[1]' > data/loans.json && git commit -qam d >/dev/null 2>&1; bash "$SX/contract-check.sh" HEAD~1 >/dev/null 2>&1; echo $?)
+check "contract-check: a glob contract on a CRLF manifest with comments catches a change" test "$CC_GLOB" = 2
+check "contract-check: a shared-data contract catches a change to the data file" test "$CC_DATA" = 2
+mkdir -p "$T2/w" && ( cd "$T2/w" && git init -q && git config user.email t@t && git config user.name t \
+  && printf 'contracts: []\nrelationships:\n  - from: a\n    to: b\n    type: calls\n' > workspace.yaml && echo x > f && git add -A && git commit -qm i && echo y >> f && git commit -qam j ) >/dev/null 2>&1
+CC_WARN=$(cd "$T2/w" && bash "$SX/contract-check.sh" HEAD~1 2>&1 >/dev/null; echo "rc=$?")
+check "contract-check: relationships with no contracts warn and don't block" \
+  bash -c "printf '%s' \"\$1\" | grep -q 'no contracts' && printf '%s' \"\$1\" | grep -q 'rc=0'" _ "$CC_WARN"
+
+# yaml-flat: the one YAML reader; errors name file:line
+printf 'a:\n  b: "x # y"   # c\n  l: [p, q]\n  m:\n    - { name: n, stack: [s] }\n' > "$T2/ok.yaml"
+check "yaml-flat: quotes, comments, inline lists and list-of-map items" \
+  bash -c "out=\$(bash '$SX/yaml-flat.sh' '$T2/ok.yaml') && printf '%s\n' \"\$out\" | grep -qx 'a.b	x # y' && printf '%s\n' \"\$out\" | grep -qx 'a.l\[2\]	q' && printf '%s\n' \"\$out\" | grep -qx 'a.m\[1\].name	n'"
+printf 'a:\n  b: 1\n  b: 2\n' > "$T2/dup.yaml"
+check "yaml-flat: a duplicate key is an error with file:line" \
+  bash -c "! bash '$SX/yaml-flat.sh' --check '$T2/dup.yaml' 2>'$T2/e' && grep -q 'dup.yaml:3' '$T2/e'"
+printf 'a:\n\tb: 1\n' > "$T2/tab.yaml"
+check "yaml-flat: a tab indent is an error" bash -c "! bash '$SX/yaml-flat.sh' --check '$T2/tab.yaml' 2>/dev/null"
+check "yaml-flat: the shipped profile and workspace templates parse" \
+  bash -c "bash '$SX/yaml-flat.sh' --check plugins/se-harness/templates/profile.yaml && bash '$SX/yaml-flat.sh' --check plugins/se-harness/templates/workspace.yaml"
+
+# render-template: AGENTS.md renders from the profile with no tag left over
+RT_OUT=$(bash "$SX/render-template.sh" --set project.name=demo plugins/se-harness/templates/AGENTS.md.tmpl plugins/se-harness/templates/profile.yaml 2>/dev/null)
+check "render-template: AGENTS.md renders with no {{ left" bash -c "[ -n \"\$1\" ] && ! printf '%s' \"\$1\" | grep -q '{{'" _ "$RT_OUT"
+check "render-template: no guardrails section when guardrails is empty" bash -c "! printf '%s' \"\$1\" | grep -q '^## Guardrails'" _ "$RT_OUT"
+sed 's/^  guardrails: \[\][^\r]*/  guardrails: [no prod data, no PII in logs]/' plugins/se-harness/templates/profile.yaml > "$T2/prof-g.yaml"
+check "render-template: the guardrails heading appears once, with each rule" \
+  bash -c "out=\$(bash '$SX/render-template.sh' plugins/se-harness/templates/AGENTS.md.tmpl '$T2/prof-g.yaml') && [ \"\$(printf '%s\n' \"\$out\" | grep -c '^## Guardrails')\" = 1 ] && printf '%s' \"\$out\" | grep -q -- '- no PII in logs'"
+check "render-template: --inner leaves out the START/END markers" \
+  bash -c "! bash '$SX/render-template.sh' --inner plugins/se-harness/templates/AGENTS.md.tmpl plugins/se-harness/templates/profile.yaml | grep -q 'SEAA:GENERATED'"
+printf '# {{project.nmae}}\n' > "$T2/typo.tmpl"
+check "render-template: an unknown tag is an error" bash -c "! bash '$SX/render-template.sh' '$T2/typo.tmpl' plugins/se-harness/templates/profile.yaml 2>/dev/null"
+
+# workspace-validate: inline comments in a CRLF manifest, and --profile
+printf 'units:   # the repos\r\n  - name: web   # front end\r\n    path: web\r\n' > "$T2/ws.yaml"
+check "workspace-validate: a CRLF manifest with inline comments is clean" bash "$SX/workspace-validate.sh" "$T2/ws.yaml"
+check "workspace-validate --profile: the shipped profile template passes (with a name)" \
+  bash -c "sed 's/^  name: \"\"/  name: demo/' plugins/se-harness/templates/profile.yaml > '$T2/p.yaml' && bash '$SX/workspace-validate.sh' --profile '$T2/p.yaml'"
+sed 's/^  scope: .*/  scope: loose/' "$T2/p.yaml" > "$T2/p-bad.yaml"
+check "workspace-validate --profile: a bad enum value fails" bash -c "! bash '$SX/workspace-validate.sh' --profile '$T2/p-bad.yaml' >/dev/null 2>&1"
+
+# graphify hook at a mono-repo root: refreshes touched units, then merges the workspace graph
+mkdir -p "$T2/m/bin" "$T2/m/graphify-out"
+printf '#!/usr/bin/env bash\necho "$*" >> "%s/calls"\ncase "$1" in merge-graphs) for a; do [ "$p" = --out ] && echo "{}" > "$a"; p=$a; done ;; esac\n' "$T2/m" > "$T2/m/bin/graphify"; chmod +x "$T2/m/bin/graphify"
+( cd "$T2/m" && git init -q && git config user.email t@t && git config user.name t \
+  && printf 'units:\n  - name: a\n    path: a\n  - name: b\n    path: b\n' > workspace.yaml && echo '{"old":1}' > graphify-out/graph.json \
+  && for u in a b; do mkdir -p $u/.harness $u/graphify-out && printf 'memory:\n  structural_driver: graphify\n' > $u/.harness/profile.yaml && echo '{}' > $u/graphify-out/graph.json && echo x > $u/f; done \
+  && git add -A && git commit -qm i && echo y >> a/f && git commit -qam j \
+  && PATH="$T2/m/bin:$PATH" bash "$SX/graphify-update-hook.sh" --git-post-commit ) >/dev/null 2>&1
+for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q merge-graphs "$T2/m/calls" 2>/dev/null && break; sleep 1; done; sleep 1
+check "graphify hook: a mono-repo commit refreshes the unit it touched" grep -q update "$T2/m/calls"
+check "graphify hook: then the workspace graph is merged and replaced" \
+  bash -c "grep -q merge-graphs '$T2/m/calls' && ! grep -q old '$T2/m/graphify-out/graph.json'"
+
+# doc-extract / transcribe: tool report and usage errors
+check "doc-extract --check-tools lists pdftoppm, pdfinfo and faster-whisper" \
+  bash -c "out=\$(bash '$SX/doc-extract.sh' --check-tools 2>/dev/null); for t in pdftoppm pdfinfo faster-whisper; do printf '%s' \"\$out\" | grep -q \"TOOL	\$t\" || exit 1; done"
+bash "$SX/transcribe.sh" >/dev/null 2>&1; check "transcribe: no arguments is a usage error (exit 1)" test $? -eq 1
+bash "$SX/transcribe.sh" "$T2/none.mp4" "$T2/o.txt" >/dev/null 2>&1; check "transcribe: a missing media file exits 1" test $? -eq 1
+bash "$SX/transcribe.sh" --probe >/dev/null 2>&1; TR_RC=$?
+check "transcribe --probe exits 0 (found) or 3 (not found)" bash -c "[ $TR_RC = 0 ] || [ $TR_RC = 3 ]"
+
+# eval scaffold leaves the CI workflow out (it is its own opt-in)
+( cd "$T2" && mkdir s && cd s && bash "$SX/eval-run.sh" scaffold ) >/dev/null 2>&1
+check "eval scaffold: creates evals/ but not evals/ci/" bash -c "test -f '$T2/s/evals/eval.config.json' && test ! -e '$T2/s/evals/ci'"
+rm -rf "$T2"
+
+# docs for the trial-2 fixes
+check "goal: evidence table, size-S direct path, verify recipe, gate3 n/a, close after merge" \
+  bash -c "f=$C/harness-goal.md; grep -q -- '--evidence' \$f && grep -q 'verify.command' \$f && grep -q 'not-applicable' \$f && grep -q 'close REQ-NNN' \$f"
+check "init/scan/bootstrap/conventions: option descriptions say what each choice does" \
+  bash -c "for f in harness-init harness-bootstrap harness-scan harness-conventions; do grep -q 'so the user can choose from the question alone' $C/\$f.md || exit 1; done"
+check "init/scan: guardrail violations become scratchpad items" \
+  bash -c "grep -q 'Needs fixing' $C/harness-scan.md && grep -q 'SCRATCHPAD.md' $C/harness-scan.md && grep -q 'Needs fixing' $C/harness-init.md"
+check "commands render AGENTS.md/CLAUDE.md with render-template.sh" \
+  bash -c "for f in harness-init harness-scan harness-sync harness-bootstrap harness-conventions; do grep -q 'render-template.sh' $C/\$f.md || exit 1; done"
+check "wiki: --check-tools, partial PDFs recorded, transcribe.sh" \
+  bash -c "f=$C/harness-mem-wiki.md; grep -q 'check-tools' \$f && grep -q 'pages_total' \$f && grep -q 'transcribe.sh' \$f"
+check "profile template has a verify: recipe" grep -q '^verify:' plugins/se-harness/templates/profile.yaml
 
 # --- open-source hygiene: files exist and license ships with each plugin ---
 for f in LICENSE plugins/se-harness/LICENSE plugins/se-harness-copilot/LICENSE \

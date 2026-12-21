@@ -652,6 +652,8 @@ def cmd_scaffold(args) -> int:
     made = []
     for s in src.rglob("*"):
         rel = s.relative_to(src)
+        if rel.parts and rel.parts[0] == "ci":
+            continue  # the eval workflow is its own opt-in (bootstrap step 7 copies it from the template)
         d = dest / rel
         if s.is_dir():
             d.mkdir(parents=True, exist_ok=True)
