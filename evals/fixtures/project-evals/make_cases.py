@@ -96,7 +96,7 @@ cases = [
     {"id": "project/scaffold-creates-and-never-overwrites", "steps": [
         {"script": R, "args": ["scaffold"], "stdout_contains": "scaffolded evals/"},
         {"exists": "evals/eval.config.json"}, {"exists": "evals/README.md"}, {"exists": "evals/targets/README.md"},
-        {"exists": "evals/ci/github-actions-evals.yml"},
+        {"absent": "evals/ci"},
         {"json": "evals/eval.config.json", "path": "budget.max_usd_per_run", "equals": 15},
         {"write": {"evals/eval.config.json": json.dumps(dict(CONFIG, budget={"max_usd_per_run": 7}))}},
         {"script": R, "args": ["scaffold"]},

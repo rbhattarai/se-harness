@@ -1435,7 +1435,7 @@ check "yaml-flat: the shipped profile and workspace templates parse" \
 RT_OUT=$(bash "$SX/render-template.sh" --set project.name=demo plugins/se-harness/templates/AGENTS.md.tmpl plugins/se-harness/templates/profile.yaml 2>/dev/null)
 check "render-template: AGENTS.md renders with no {{ left" bash -c "[ -n \"\$1\" ] && ! printf '%s' \"\$1\" | grep -q '{{'" _ "$RT_OUT"
 check "render-template: no guardrails section when guardrails is empty" bash -c "! printf '%s' \"\$1\" | grep -q '^## Guardrails'" _ "$RT_OUT"
-sed 's/^  guardrails: \[\][^\r]*/  guardrails: [no prod data, no PII in logs]/' plugins/se-harness/templates/profile.yaml > "$T2/prof-g.yaml"
+sed 's/^  guardrails: \[\].*/  guardrails: [no prod data, no PII in logs]/' plugins/se-harness/templates/profile.yaml > "$T2/prof-g.yaml"
 check "render-template: the guardrails heading appears once, with each rule" \
   bash -c "out=\$(bash '$SX/render-template.sh' plugins/se-harness/templates/AGENTS.md.tmpl '$T2/prof-g.yaml') && [ \"\$(printf '%s\n' \"\$out\" | grep -c '^## Guardrails')\" = 1 ] && printf '%s' \"\$out\" | grep -q -- '- no PII in logs'"
 check "render-template: --inner leaves out the START/END markers" \
