@@ -20,6 +20,22 @@ each of these, so:
   nothing means none; say so in the question text.
 - **Short questions.** One or two sentences. Put evidence, tables and long descriptions in your
   message before the question, and keep each option's description to one line.
+- **Each option says what it does, so the user can choose from the question alone.** Use the
+  consequence, not a label ("Scaffold evals/ now: no cost until you add a feature", not "Now"). If
+  an option needs more than a line (what it installs, what it costs, what it changes later), explain
+  it in your message *before* the question. A live trial's user had to ask for the eval options in
+  full, and the question was asked twice.
+
+## Tools: the shipped scripts, not your own
+Write and check harness files only with the plugin's scripts:
+- `render-template.sh` renders AGENTS.md and CLAUDE.md, and `render-block.sh` splices the result.
+- `yaml-flat.sh` reads a profile or manifest; `workspace-validate.sh` (`--profile` for one profile) checks them.
+- `run-state.sh` and `doc-extract.sh` do what their names say.
+
+Don't write python or node generators, or ad-hoc `assert` edit scripts, for these files. A live trial
+did, and one of them mishandled a template section. For anything else that needs python, first check that
+`python -c pass` really runs: on Windows `python` is often the Microsoft Store stub, and PyYAML is
+often missing.
 
 ## `--unit <name>` — run for one unit from the workspace root
 Lets a session opened at a workspace or mono-repo root run this command for one unit, without
@@ -106,6 +122,14 @@ scanned alone could produce; cite both sides in the `evidence:` field when you h
 relationship only one side supports is still a candidate (ask, don't silently add), just a
 weaker one — say so in the confidence column rather than treating both the same.
 
+**Relationships without contracts.** contract-check.sh only protects what `contracts:` lists. For
+every confirmed `calls` / `publishes-to` / `consumes-from` / `owns-data-for` relationship that no
+contract covers, propose one in the same table: the provider's schema when there is one, otherwise
+the route, payload-type or data files the evidence cites (`kind: shared-data` for a data file two
+units share). A live trial's scan upgraded three relationships to two-sided evidence while leaving
+`contracts: []`. The next REQ changed the shared loan status and contract-check passed with nothing
+to check. Re-scans also flag a contract whose `file:` no longer matches anything.
+
 **Workspace-scoped fields (phase 3)**: `methodology` and the `sources:`/`org:` fields default
 to workspace scope. If a workspace manifest exists, compare this repo's current
 `profile.yaml` values against `shared.methodology`/`shared.org`/`shared.jira_project` etc.:
@@ -131,7 +155,10 @@ to workspace scope. If a workspace manifest exists, compare this repo's current
 ## Step 4 — Merge (only after confirmation)
 **Per-repo** (the common case) — unchanged:
 1. **`.harness/profile.yaml`** — update detected keys. Existing user-entered values win on
-   conflict unless the user explicitly approved the override in Step 3.
+   conflict unless the user explicitly approved the override in Step 3. Then
+   `bash ${CLAUDE_PLUGIN_ROOT}/scripts/workspace-validate.sh --profile .harness/profile.yaml` must
+   be clean (no python needed; a workspace-root run checks every unit's profile with the
+   manifest).
 2. **`workspace.yaml`** — if topology/component/relationship rows changed, apply them here
    (never only to `profile.yaml`) and validate with
    `bash ${CLAUDE_PLUGIN_ROOT}/scripts/workspace-validate.sh workspace.yaml` before reporting
@@ -139,7 +166,7 @@ to workspace scope. If a workspace manifest exists, compare this repo's current
 3. **`.harness/org-rules.txt`** — regenerate from the confirmed `org.preferred_libraries`
    pairs (`banned:<never>:use <use> (<reason>)`).
 4. **AGENTS.md / CLAUDE.md** — re-render the template inner blocks from the updated profile and
-   splice via `bash ${CLAUDE_PLUGIN_ROOT}/scripts/render-block.sh <target> <block-file>`
+   splice via `bash ${CLAUDE_PLUGIN_ROOT}/scripts/render-block.sh <target> <block-file>`, with the block from `render-template.sh --inner` exactly as `/harness-init` Step 7 item 6 shows (never rendered by hand)
    (never edit these files directly).
    If it exits **3**, the generated block was hand-edited since the last render and was left
    untouched (`<target>.seaa.proposed` holds the new version): show the user a diff of the two,
@@ -165,6 +192,14 @@ Report any units that were skipped (not ready) and any undeclared directories th
 not to add yet, so they're findable next run.
 
 Either way: flag anything deferred (low-confidence rows the user skipped) at the end so it's
-findable next run. Suggest follow-ups: **`/harness-conventions`** (turns detected libraries and inferred
+findable next run.
+
+**Code that already breaks a guardrail or a confirmed convention** (a committed private key under
+a "never commit secrets" guardrail, a banned library in use): list each one under **Needs fixing**
+with its file. Add one open item per finding to `.harness/memory/SCRATCHPAD.md`
+(`- [ ] <rule>: <file> (found by /harness-scan <date>)`), so it shows up every turn until a REQ fixes
+it or the user accepts it. A live trial mentioned a committed key once, in a summary, and it was
+never seen again. Never fix or delete such a file yourself: it's the user's call, and usually a
+REQ of its own. Suggest follow-ups: **`/harness-conventions`** (turns detected libraries and inferred
 conventions into scoped, enforced convention docs; scan itself never edits them); `wiki-ingest` for any conventions URL; Phase 3 bootstrap
 to install stack-matched plugins for newly detected tech.

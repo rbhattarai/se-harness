@@ -106,6 +106,18 @@ workspace:
 
 # Contract registry (multi-repo tier 2 — deterministic cross-unit impact, no service graph).
 # provider changes contract file → contract-check.sh flags every consumer.
+# file: a path from the workspace root, or a glob (loan-webapp/src/routes/*.ts). Without a
+#   schema file, name the route/payload-type files the relationship's evidence cites.
+#   contract-check.sh protects only what is listed here: a `relationships:` entry that no contract
+#   covers is unprotected, and contract-check warns about it.
+# kind (optional): api (default) | event | shared-data. A data file two units read/write (a JSON
+#   store, a SQLite file) is a shared-data contract. List the data file, plus another entry for the
+#   type file that defines its records, so a change to either side is flagged:
+#   - name: loans-store
+#     kind: shared-data
+#     file: data/loans.json
+#     provider: loan-webapp      # the owner; "shared" when the units agreed on no single owner
+#     consumers: [lending-webapp]
 contracts:
   - name: example-api
     file: contracts/example-api.yaml

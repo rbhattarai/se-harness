@@ -9,7 +9,16 @@
 #   doc-extract.sh --extract <file> [--extractor ID] [--max-chars N] [--max-bytes N] [--registry-extra DIR] [-o OUT]
 #   doc-extract.sh --tool-status <extractor-id> [--registry-extra DIR]    # prints ready|missing
 #   doc-extract.sh --install-cmd <extractor-id> [--registry-extra DIR]    # prints the install text
-#   doc-extract.sh --images <file> -o <dir> [--max-images N]               # pictures to look at
+#   doc-extract.sh --images <file> -o <dir> [--max-images N] [--first-page N] # pictures to look at
+#   doc-extract.sh --check-tools                                          # every reader's status
+#
+# --check-tools prints TAB-separated `TOOL <name> <ready|missing> <what it is for> <install>` for
+#   each extractor in the registry and the helpers --images and transcription use (unzip,
+#   pdftoppm, pdfinfo, faster-whisper), so the command can say up front what this machine can read
+#   instead of finding out file by file (a live trial found Poppler missing halfway through).
+#
+# On Windows, tools that winget installed are found even when this shell started before the
+#   install (winget's Links folder, and its Packages folder for Poppler, are added to PATH here).
 #
 # --registry-extra DIR: optional {formats,extractors}.tsv whose rows are consulted BEFORE the
 #   built-in ones (how a project adds a format or its own converter command).
@@ -35,6 +44,9 @@
 #   line (png/jpg/jpeg/gif/webp; others such as emf/wmf/tif are counted on stderr, not listed),
 #   at most --max-images (default 20). exit: 0 ok · 1 usage · 4 tool missing (unzip, or pdftoppm
 #   for a PDF; message says how to get it) · 5 no usable pictures / format has none
+#   For a PDF, --first-page N starts there (default 1), and stderr says which pages were rendered
+#   out of how many, e.g. `PAGES 1-20 of 35 (next: --first-page 21)`, so a long PDF can be read in
+#   batches and the manifest can record what's still unread.
 
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,7 +55,20 @@ EXTRA=""
 
 die() { echo "$*" >&2; exit 1; }
 
-MODE=""; SKIP=""; FILE=""; FORCE_EXT=""; MAXC=0; MAXB=0; MAXI=20; OUT=""; ARG1=""; DIRS=()
+# Windows: a tool winget installed in this session isn't on this shell's PATH until a restart.
+winget_path() {
+  local la d
+  [ -n "${LOCALAPPDATA:-}" ] || return 0
+  la=$(cygpath -u "$LOCALAPPDATA" 2>/dev/null || printf '%s' "$LOCALAPPDATA")
+  [ -d "$la/Microsoft/WinGet/Links" ] && PATH="$PATH:$la/Microsoft/WinGet/Links"
+  for d in "$la"/Microsoft/WinGet/Packages/*Poppler*/*/Library/bin "$la"/Microsoft/WinGet/Packages/*Poppler*/Library/bin; do
+    [ -d "$d" ] && PATH="$PATH:$d"
+  done
+  export PATH
+}
+winget_path
+
+MODE=""; SKIP=""; FILE=""; FORCE_EXT=""; MAXC=0; MAXB=0; MAXI=20; FIRSTP=1; OUT=""; ARG1=""; DIRS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --inventory) MODE=inv; shift ;;
@@ -56,6 +81,8 @@ while [ $# -gt 0 ]; do
     --max-bytes) MAXB="${2:?n}"; shift 2 ;;
     --images) MODE=img; FILE="${2:?--images needs a file}"; shift 2 ;;
     --max-images) MAXI="${2:?n}"; shift 2 ;;
+    --first-page) FIRSTP="${2:?n}"; shift 2 ;;
+    --check-tools) MODE=tools; shift ;;
     --registry-extra) EXTRA="${2:?dir}"; shift 2 ;;
     -o) OUT="${2:?path}"; shift 2 ;;
     -*) die "unknown option: $1" ;;
@@ -112,6 +139,27 @@ case "$MODE" in
   tool)  if tool_ready "$ARG1"; then echo ready; else echo missing; exit 1; fi; exit 0 ;;
   inst)  row=$(lookup extractors "$ARG1") || die "unknown extractor: $ARG1"; field "$row" 4; exit 0 ;;
 
+  tools)
+    t() { printf 'TOOL\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4"; }
+    while IFS= read -r f; do
+      tr -d '\r' < "$f" | awk -F'\t' '/^#/ || NF == 0 { next } { print $1 }'
+    done < <(reg_files extractors) | awk '!s[$0]++' | while IFS= read -r id; do
+      row=$(lookup extractors "$id") || continue
+      if tool_ready "$id"; then st=ready; else st=missing; fi
+      t "$id" "$st" "document text ($(field "$row" 5 | cut -c1-60))" "$(field "$row" 4)"
+    done
+    for c in unzip pdftoppm pdfinfo; do
+      if command -v "$c" >/dev/null 2>&1; then st=ready; else st=missing; fi
+      case "$c" in
+        unzip) t unzip "$st" "pictures inside Office files" "Git for Windows ships it | apt install unzip" ;;
+        pdftoppm) t pdftoppm "$st" "rendering PDF pages (image-only PDFs)" "winget install oschwartz10612.Poppler | brew install poppler | apt install poppler-utils" ;;
+        pdfinfo) t pdfinfo "$st" "a PDF's page count (batches)" "same package as pdftoppm" ;;
+      esac
+    done
+    if bash "$SCRIPT_DIR/transcribe.sh" --probe >/dev/null 2>&1; then st=ready; else st=missing; fi
+    t faster-whisper "$st" "video transcription (transcribe.sh)" 'uv tool install --reinstall "graphifyy[video]"'
+    exit 0 ;;
+
   inv)
     [ ${#DIRS[@]} -gt 0 ] || die "--inventory needs at least one directory"
     TMP=$(mktemp); junk=0
@@ -154,8 +202,23 @@ case "$MODE" in
       pdf)
         command -v pdftoppm >/dev/null 2>&1 || {
           echo "needs pdftoppm (poppler) to render a PDF's pages: winget install oschwartz10612.Poppler | brew install poppler | apt install poppler-utils" >&2; exit 4; }
-        pdftoppm -png -r 110 -f 1 -l "$MAXI" "$FILE" "$OUT/page" 2>/dev/null \
-          || { echo "pdftoppm could not render $FILE (encrypted or corrupt?)" >&2; exit 6; } ;;
+        case "$FIRSTP" in ''|*[!0-9]*|0) die "--first-page needs a page number (1 or more)" ;; esac
+        last=$((FIRSTP + MAXI - 1)); total=""
+        command -v pdfinfo >/dev/null 2>&1 \
+          && total=$(pdfinfo "$FILE" 2>/dev/null | awk -F: '/^Pages:/ { gsub(/[ \t]/, "", $2); print $2 }')
+        if [ -n "$total" ]; then
+          [ "$FIRSTP" -le "$total" ] || { echo "--first-page $FIRSTP is past the last page ($total)" >&2; exit 5; }
+          [ "$last" -le "$total" ] || last="$total"
+        fi
+        pdftoppm -png -r 110 -f "$FIRSTP" -l "$last" "$FILE" "$OUT/page" 2>/dev/null \
+          || { echo "pdftoppm could not render $FILE (encrypted or corrupt?)" >&2; exit 6; }
+        if [ -n "$total" ] && [ "$last" -lt "$total" ]; then
+          echo "PAGES $FIRSTP-$last of $total (next: --first-page $((last + 1)))" >&2
+        elif [ -n "$total" ]; then
+          echo "PAGES $FIRSTP-$last of $total (all read)" >&2
+        else
+          echo "PAGES $FIRSTP-$last of ? (pdfinfo missing: the page count is unknown)" >&2
+        fi ;;
       *) echo "no pictures to get from .$e" >&2; exit 5 ;;
     esac
     n=0; skipped=0

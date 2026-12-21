@@ -100,11 +100,22 @@ declared_by() {   # declared_by <name> <file> -> the REQ id that lists it, if an
 }
 
 # Parse the contracts: section (strict stanza shape — see templates/workspace.yaml).
-# Emits: name|file|provider|consumers
-IMPACT=0
+# Emits: name|file|provider|consumers. `file:` may be a glob, matched like a shell pattern (so `*`
+# also crosses `/`: src/routes/*.ts matches src/routes/v2/x.ts).
+matches_changed() {
+  local f
+  while IFS= read -r f; do
+    # shellcheck disable=SC2053   # unquoted on purpose: $1 is the pattern
+    [[ "$f" == $1 ]] && return 0
+  done <<< "$CHANGED"
+  return 1
+}
+IMPACT=0; NCONTRACTS=0
 while IFS='|' read -r cname cfile cprovider cconsumers; do
   [ -n "$cfile" ] || continue
-  if printf '%s\n' "$CHANGED" | grep -qxF "$cfile"; then
+  [ "$cfile" = contracts/example-api.yaml ] && continue   # the template's placeholder
+  NCONTRACTS=$((NCONTRACTS + 1))
+  if matches_changed "$cfile"; then
     by=$(declared_by "$cname" "$cfile")
     if [ -n "$by" ]; then
       echo "se-harness contract-check: contract '$cname' ($cfile) changed, as approved $by declares." >&2
@@ -119,16 +130,30 @@ while IFS='|' read -r cname cfile cprovider cconsumers; do
   fi
 done <<EOF
 $(awk '
+  { sub(/\r$/, "") }                       # a CRLF working copy (Windows autocrlf)
   /^contracts:/ { inc=1; next }
   inc && /^[^ ]/ { inc=0 }
   inc && /^  - name:/    { if (name != "") printf "%s|%s|%s|%s\n", name, file, prov, cons;
                            name=$3; file=""; prov=""; cons="" }
-  inc && /^    file:/     { file=$2 }
+  inc && /^    file:/     { f=$0; sub(/^    file:[ ]*/, "", f); sub(/[ ]+#.*$/, "", f)
+                           gsub(/^["\047]|["\047]$/, "", f); file=f }
   inc && /^    provider:/ { prov=$2 }
   inc && /^    consumers:/ { sub(/^    consumers:[ ]*/, ""); gsub(/[\[\]]/, ""); cons=$0 }
   END { if (name != "") printf "%s|%s|%s|%s\n", name, file, prov, cons }
 ' "$MANIFEST")
 EOF
+
+# Relationships that nothing protects: the manifest says units talk to each other, but no contract
+# names the interface, so a change to it passes here unseen. (A live trial changed the status set
+# two apps share, and this check passed with `contracts: []`.) Warn, don't block.
+NREL=$(awk '{ sub(/\r$/, "") } /^relationships:/ { r=1; next } r && /^[^ #]/ { r=0 }
+  r && /^[[:space:]]+type:[[:space:]]*(calls|publishes-to|consumes-from|owns-data-for)([[:space:]#]|$)/ { n++ }
+  END { print n+0 }' "$MANIFEST")
+if [ "$NREL" -gt 0 ] && [ "$NCONTRACTS" -eq 0 ]; then
+  echo "se-harness contract-check: warning: $MANIFEST lists $NREL cross-unit relationship(s) but no contracts," >&2
+  echo "  so nothing between those units is checked. Register their interfaces under contracts:" >&2
+  echo "  (/harness-scan proposes them from the relationships' evidence)." >&2
+fi
 
 if [ "$IMPACT" -eq 1 ]; then
   echo "  If this change is intended: list the contract under '## Contract changes' in the REQ, show" >&2

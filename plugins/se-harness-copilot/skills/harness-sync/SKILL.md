@@ -166,7 +166,7 @@ that in one line and stop — no ceremony, no empty tables.
 3. Component installs/removals → same mechanics as `/harness-bootstrap` Step 3 (CLI with
    `pending-manual` fallback; confirm before running any third-party CLI install).
 4. Re-render AGENTS.md/CLAUDE.md inner blocks from the updated profile and splice:
-   `bash tools/harness/render-block.sh <target> <block-file>` — also when only
+   `bash tools/harness/render-block.sh <target> <block-file>`, with the block from `render-template.sh --inner` exactly as `/harness-init` Step 7 item 6 shows (never rendered by hand) — also when only
    template drift (axis C) triggered it.
    If it exits **3**, the generated block was hand-edited since the last render and was left
    untouched (`<target>.seaa.proposed` holds the new version): show the user a diff of the two,

@@ -64,23 +64,25 @@ fi
 
 # --- shell commands --------------------------------------------------------------------------------
 [ -n "$CMD" ] || exit 0
-if printf '%s' "$CMD" | grep -q 'approve-requirement'; then
-  printf '%s' "$CMD" | grep -qE 'approve-requirement(\.sh)?["'\'']?[[:space:]]+status([[:space:]]|$|[;&|])' \
-    || block "agent ran approve-requirement" "$CMD"
-fi
-if printf '%s' "$CMD" | grep -q 'approve-eval-change'; then
-  if ! printf '%s' "$CMD" | grep -qE 'approve-eval-change(\.sh)?["'\'']?[[:space:]]+status([[:space:]]|$|[;&|])'; then
-    hook_log approval-guard block "agent ran approve-eval-change" "$CMD"
-    echo "BLOCKED by se-harness: only a human can approve an eval rubric or an improvement candidate." >&2
-    echo "Show the user what changed and ask them to run, in their own terminal: $EVAL_APPROVE_CMD rubric <feature> | candidate <id>" >&2
-    exit 2
-  fi
+# What the shell runs, without heredoc bodies or quoted text: a script that only *mentions* the
+# approval commands (a python heredoc rendering a template, a commit message) runs neither.
+CODE=$(hook_shell_code "$CMD")
+hook_runs "$CODE" approve-requirement status && block "agent ran approve-requirement" "$CMD"
+if hook_runs "$CODE" approve-eval-change status; then
+  hook_log approval-guard block "agent ran approve-eval-change" "$CMD"
+  echo "BLOCKED by se-harness: only a human can approve an eval rubric or an improvement candidate." >&2
+  echo "Show the user what changed and ask them to run, in their own terminal: $EVAL_APPROVE_CMD rubric <feature> | candidate <id>" >&2
+  exit 2
 fi
 # Portable word boundaries (BSD grep has no \b): a writer program, a redirect, or an in-place edit.
 WRITES='(>|(^|[^[:alnum:]_.-])(tee|rm|mv|cp|touch|mkdir|ln|install|dd|perl|python[0-9.]*|node|ruby|truncate)([^[:alnum:]_.-]|$)|sed[[:space:]]+(-[a-zA-Z]*i|--in-place)|git[[:space:]]+(rm|mv|checkout|restore|reset|stash))'
 # Redirects that write nothing (`2>/dev/null`, `>/dev/null`, `2>&1`, `>&2`) are not writes: a
-# read-only look such as `ls .harness/approvals 2>/dev/null` must not be blocked.
-CMD_W=$(printf '%s' "$CMD" | sed -E 's#[0-9]*>>?[[:space:]]*/dev/null##g; s#[0-9]*>&[0-9]##g; s#&>[[:space:]]*/dev/null##g')
+# read-only look such as `ls .harness/approvals 2>/dev/null` must not be blocked. The write check
+# runs on the code only (a `>` inside a quoted commit message is not a redirect), while the path
+# check still reads the whole command, heredoc bodies included (`python - <<EOF … open(…approvals…)`).
+# Staging or committing an approval record the human wrote (`git add`/`git commit`) writes nothing
+# under .harness/approvals/, so it passes.
+CMD_W=$(printf '%s' "$CODE" | sed -E 's#[0-9]*>>?[[:space:]]*/dev/null##g; s#[0-9]*>&[0-9]##g; s#&>[[:space:]]*/dev/null##g')
 if printf '%s' "$CMD" | grep -q '\.harness/approvals'; then
   printf '%s' "$CMD_W" | grep -qE "$WRITES" && block "shell write to .harness/approvals" "$CMD"
 fi

@@ -53,7 +53,10 @@ Before the first source, two checks (a live trial hit both):
   Atlassian server also needs its login (`/mcp`). If the Jira/Confluence tools aren't there, say
   so and ask the user to restart Claude Code (and authenticate with `/mcp`), then re-run this
   command. Don't quietly switch to the REST API instead; offer it only as the user's choice, using
-  the API token from `.env.harness`.
+  the API token from `.env.harness`. When you offer it, say what REST can't reach: **Xray test
+  steps** live in Xray's own API, not in Jira's, so Test issues come back with empty descriptions
+  (a live trial got exactly that). Name that gap in the report and in the wiki page, and never
+  read an empty Test issue as "no steps".
 - **`ATLASSIAN_BASE_URL` is the bare site URL.** Users paste whatever their browser shows. Before
   using it, normalize it in memory: keep scheme and host only (`https://<site>.atlassian.net`), drop
   a trailing `/`, and any path such as `/wiki`, `/wiki/spaces/...`, `/jira/...`, `/browse/KEY-1`.
@@ -91,6 +94,13 @@ default extractor for binary formats is **MarkItDown**. Pass `--registry-extra
 user's own added formats/converters, Step 4c).
 
 ### 4a — Inventory (read-only, before anything else)
+0. Run `bash tools/harness/doc-extract.sh --check-tools` once per run, before any
+   question. It lists every reader and helper as `ready` or `missing`: the extractors, unzip,
+   pdftoppm and pdfinfo for image-only PDFs, and faster-whisper for video. Name the missing ones
+   that this run's files will need *in the first question*, with their install lines, rather than
+   finding out halfway (a live trial found Poppler missing only after the PDF failed). On
+   Windows, doc-extract finds a tool winget just installed even though this shell started
+   before it, so don't hunt for its folder yourself.
 1. Run `bash tools/harness/doc-extract.sh --inventory --skip-ext <skipped
    extensions from .ingest-manifest.json's formats:> <every nas_doc_paths entry>` — recursive,
    any depth; it already drops lock/temp/NAS-housekeeping files (`~$x`, `Thumbs.db`, `@eaDir`,
@@ -142,11 +152,18 @@ built-in files; TAB-separated). Never put a command the user didn't write or app
    2b. **Pictures** (a live trial lost every screenshot in a .docx and every image-only PDF): for
    an image, a scanned PDF (exit 7), and any Office file that holds pictures, ask once per run
    whether to look at the pictures too (they go to the model, as the text does). On yes:
-   `bash tools/harness/doc-extract.sh --images <file> -o <temp dir> --max-images 20`,
+   `bash tools/harness/doc-extract.sh --images <file> -o <temp dir> --max-images 20`
+   (add `--first-page N` for a later batch of a PDF; stderr ends with `PAGES a-b of N`),
    then read each listed image yourself and fold what it shows (UI states, error messages,
    diagrams, tables) into the same synthesis, citing `<file>, picture N`. Exit 4 names the missing
    tool (pdftoppm for a PDF): offer it like 4b, never install unasked. Delete the temp dir
    afterwards. Describe only what is visible; never guess at text you can't read.
+   **A PDF longer than one batch** (stderr `PAGES 1-20 of 35 (next: --first-page 21)`): say how
+   many pages are left, and ask whether to read the next batch now. Either way, record the file
+   in `.ingest-manifest.json` with `"pages_read": "1-20", "pages_total": 35` and
+   `"status": "partial"`. The next run offers to continue from page 21, not from page 1, and
+   folds the new pages into the same wiki page. Say the page is partial in the page itself too
+   ("pages 21-35 not yet read"). A live trial read 20 of 35 pages, and nothing recorded the rest.
 3. Extracted text is **transient** — not written into the repo or a cache (raw sources stay
    immutable and un-copied; this also keeps confidential NAS content out of git). Synthesize
    into a wiki page at the workspace root. **Spreadsheets and CSVs are not prose**: capture
@@ -170,13 +187,18 @@ built-in files; TAB-separated). Never put a command the user didn't write or app
    video — the default recommendation) or committed/tracked (team-shared, adds repo size).
    Record the choice in `.ingest-manifest.json` and apply it consistently for this run; it's
    fine to ask again on a later run if the user wants to change it.
-5. Transcribe each confirmed video (check `graphify --help` for the current video-pipeline
-   flags rather than assuming a specific one). Cache the raw transcript per the step 4 choice.
+5. Transcribe each confirmed video with the shipped script, not one of your own:
+   `bash tools/harness/transcribe.sh <video> <transcript.txt> "<glossary>"`.
+   It uses faster-whisper from Graphify's own uv environment (so the system python doesn't
+   matter), runs locally, and writes `[mm:ss-mm:ss]` lines under a header naming the source,
+   model and date. Exit 3 means faster-whisper isn't there: see step 3. Run a long video in the
+   background and carry on with the other sources. `SE_HARNESS_WHISPER_MODEL=small` is slower and
+   better. Cache the raw transcript per the step 4 choice.
    5b. **Domain terms get misheard** (a live trial's transcripts garbled product and ticket names).
    Before transcribing, build a short glossary from what the workspace already knows: unit and
    component names in `workspace.yaml`, the Jira project key, wiki page titles in `wiki/index.md`,
-   and domain words in recent REQ titles. If the transcriber takes a vocabulary or initial-prompt
-   option (check its `--help`), pass the glossary. When synthesizing, correct a word to a glossary
+   and domain words in recent REQ titles. Pass it as transcribe.sh's third argument (the model's
+   initial prompt). When synthesizing, correct a word to a glossary
    term only when the match is clear from sound and context; otherwise keep it and mark it
    `[unclear: "<as heard>"]`. Never invent a name, and list the corrections you made in the report.
 6. Synthesize each transcript into a wiki page at the workspace root with **structured

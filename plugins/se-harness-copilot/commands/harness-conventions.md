@@ -29,6 +29,22 @@ each of these, so:
   nothing means none; say so in the question text.
 - **Short questions.** One or two sentences. Put evidence, tables and long descriptions in your
   message before the question, and keep each option's description to one line.
+- **Each option says what it does, so the user can choose from the question alone.** Use the
+  consequence, not a label ("Scaffold evals/ now: no cost until you add a feature", not "Now"). If
+  an option needs more than a line (what it installs, what it costs, what it changes later), explain
+  it in your message *before* the question. A live trial's user had to ask for the eval options in
+  full, and the question was asked twice.
+
+## Tools: the shipped scripts, not your own
+Write and check harness files only with the plugin's scripts:
+- `render-template.sh` renders AGENTS.md and CLAUDE.md, and `render-block.sh` splices the result.
+- `yaml-flat.sh` reads a profile or manifest; `workspace-validate.sh` (`--profile` for one profile) checks them.
+- `run-state.sh` and `doc-extract.sh` do what their names say.
+
+Don't write python or node generators, or ad-hoc `assert` edit scripts, for these files. A live trial
+did, and one of them mishandled a template section. For anything else that needs python, first check that
+`python -c pass` really runs: on Windows `python` is often the Microsoft Store stub, and PyYAML is
+often missing.
 
 ## `--unit <name>` — run for one unit from the workspace root
 Lets a session opened at a workspace or mono-repo root run this command for one unit, without
@@ -156,7 +172,7 @@ a level (**MUST** = enforced / **SHOULD** = default), evidence (file, config, or
 3. `.harness/org-rules.txt` — append `banned:` lines for every accepted anti-pattern that is a
    bare import (same format `/harness-scan` writes); never drop lines already there.
 4. AGENTS.md / CLAUDE.md — re-render the inner blocks from the updated profile and splice with
-   `bash tools/harness/render-block.sh <target> <block-file>` (the template
+   `bash tools/harness/render-block.sh <target> <block-file>`, with the block from `render-template.sh --inner` exactly as `/harness-init` Step 7 item 6 shows (never rendered by hand) (the template
    emits the convention index: area, path, applies_to — pointers only, never the rules). Handle
    exit code 3 exactly as `/harness-scan` Step 4 does.
 5. `.harness/agentstack.lock` — set `updated`, append a `conventions:` entry (date, areas,

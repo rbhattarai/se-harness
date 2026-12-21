@@ -6,7 +6,8 @@ description: Run the loop-engineering workflow for a user goal — grill, deep-d
 
 # /harness-goal — the loop-engineering workflow
 
-Process the user's goal (`$ARGUMENTS`) through the pipeline below. You are the **supervisor**:
+`$ARGUMENTS` of the form `close REQ-NNN` skips straight to step 10 for that REQ's run (after its PR
+merged). Otherwise, process the user's goal (`$ARGUMENTS`) through the pipeline below. You are the **supervisor**:
 you orchestrate the phase agents, own the artifacts, and stop at the three ⛔ gates until the
 human explicitly approves. Never skip, reorder, or merge gates. Every phase output is a file
 with status frontmatter — never chat-only.
@@ -25,10 +26,26 @@ the record, not from memory:
   different from the open run's, say that too, in plain words: "REQ-001's run (reject reason) is
   still open; this is a new goal."
   Exit 1 = nothing to resume: `run-state.sh start "<goal>"`.
-- Entering a step: `run-state.sh phase <name> started`; leaving it: `... phase <name> done` (or
-  `skipped` with a reason, e.g. review for size S; `failed` with what broke). Names: `preflight`(0)
-  `grill`(1) `deep-dive`(2) `triage`(2b) `plan`(2c) `refine`(3) `story`(4) `implement`(5) `review`(5.6)
-  `e2e`(6) `pr`(7) `verify`(8) `deploy`(9) `close`(10).
+- Entering a step: `run-state.sh phase <name> started` **when you begin the work**; leaving it:
+  `... phase <name> done` (or `skipped` with a reason, e.g. review for size S; `failed` with what
+  broke). Names: `preflight`(0) `grill`(1) `deep-dive`(2) `triage`(2b) `plan`(2c) `refine`(3)
+  `story`(4) `implement`(5) `review`(5.6) `e2e`(6) `pr`(7) `verify`(8) `deploy`(9) `close`(10).
+- **The log is evidence, not a checklist.** A live trial logged grill, deep-dive and triage as done
+  within 11 seconds, after the work, and verify as done without running anything. So run-state.sh
+  refuses `done` without an earlier `started`, refuses `skipped`/`failed` without a reason, and for
+  the phases that produce something it refuses `done` without `--evidence` that exists:
+
+  | Phase | `--evidence` |
+  |---|---|
+  | refine | `.harness/requirements/REQ-NNN.md` |
+  | story | `REQ-NNN/test-cases.md` (and/or the story file) |
+  | implement | `commit:<sha>` of the implementation commit(s) |
+  | review | `REQ-NNN/review.md` |
+  | e2e | the spec files or `REQ-NNN/e2e-plan.md` |
+  | verify | `REQ-NNN/verify.md`: the commands run *in this step* and their output |
+
+  Never record a phase from memory after the fact, and never count an earlier check as this step's
+  result: if you didn't run it, it was `skipped "<why>"`. The summary shows how long each phase took.
 - After step 3 creates the REQ: `run-state.sh bind REQ-NNN`. Worktree tasks in step 5:
   `run-state.sh task <task> <in-progress|done|blocked> [worktree]`.
 - Gate 1 is recorded by the human's own `approve-requirement.sh` run. Gates 2 and 3: after the user's
@@ -92,6 +109,13 @@ Two things a live trial found only late, and both cost a manual fix-up:
   - the default branch has local commits that aren't on its remote (harness setup commits, say) →
     tell the user to push them or open a PR for them first, since every REQ branch would otherwise
     carry them.
+  - **the harness setup isn't on the default branch yet** (`git cat-file -e
+    origin/<default>:<path>` fails for `.harness/profile.yaml`, or for `workspace.yaml` at a
+    workspace root), but it exists on the current branch or in the working tree → say so first.
+    Recommend merging the setup PR before this goal (or opening one now, as bootstrap's report
+    offers). The alternative is basing on the setup branch, with the plain consequence: "this
+    REQ's PR will also carry the harness setup commit". A live trial picked that without seeing
+    the cost.
   Ask about the branch in one short question with the plain consequence in each option, never as a
   choice between git terms.
 
@@ -145,6 +169,13 @@ evidence and let the user overrule the size either way. Record it as `size:` in 
 
 - **S or M** → continue to step 3 unchanged. Say the size in one line and move on; don't add
   ceremony to ordinary work.
+- **The size decides how step 5 runs, and nothing else does.** Size **S** takes the *direct path*:
+  you (the supervisor) may implement on the REQ branch yourself, without worktrees or implementer
+  agents, and the design review is `skipped "size S"`. Every gate, test and evidence row still
+  applies. Size **M or L** uses the agents (architect, implementers in worktrees, reviewer). If an
+  M looks too small for that, don't quietly do it yourself: propose re-sizing it to S with the
+  evidence, and let the user decide. A live trial sized a change M, then skipped the agents "because
+  it was only 3 lines"; the size, not a judgment made mid-loop, is what the gate shows.
 - **L** → stop and tell the user plainly, with the signals that drove it: *"This change looks
   large/complex, so I'll do the analysis first in Plan mode — no code will be changed in the
   loop."* Ask (AskUserQuestion): **analyze first in Plan mode** (recommended) / **proceed with the
@@ -326,6 +357,11 @@ if the criteria need a new rubric item, propose it, and the user approves it wit
 
 ## 5. Design + implement  *(architect → implementers, isolated worktrees)*
 
+**Size S** (step 2b's direct path): implement on the REQ branch yourself. Skip items 1-4's
+agents and worktrees, keep item 5's automated gate whole, and record
+`phase implement done --evidence commit:<sha>` and `phase review skipped "size S"`. List the direct
+path in the Gate 2 evidence. **Size M or L**: the agents below are not optional.
+
 **No `workspace-plan.md`** (0-1 component, the common case): proceed with 1-5 below, unchanged.
 
 **`workspace-plan.md` exists** (2+ components): delegate to **workspace-orchestrator** (phase
@@ -381,7 +417,10 @@ sibling repo from here, it says so and falls back to the step-5 handoff: tell th
 4. Merge task branches back sequentially into the REQ integration branch; run **unit-tester**
    then **integration-tester** on the merged result. `worktree-task.sh remove` each done task
    (it refuses on uncommitted work — that's deliberate).
-5. Automated gate (no human needed): full test suite green, lint clean (including
+5. Automated gate (no human needed): full test suite green, the project's own format check green
+   exactly as its script runs it (a check that is red "only because of line endings" is red:
+   fix it with bootstrap Step 3a's line-ending choice, never pass it with extra flags and call it a
+   known issue), lint clean (including
    `bash tools/harness/lint-shell.sh` when the diff touches a `*.sh` file and shell lint is set up —
    if it ran the `bash -n` fallback, say in the evidence that the scripts were only syntax-checked), org-validate clean,
    and `bash tools/harness/contract-check.sh --` clean — if a provided contract
@@ -449,15 +488,36 @@ Generate/update docker-compose; build and run the whole app locally — if `work
 exists, this is the **same** workspace-level compose and combined system
 workspace-orchestrator's step-5 integration check already brought up, re-run here as the final
 pre-deploy confirmation, not a separate narrower check. Smoke-check the REQ's
-acceptance criteria end-to-end. Attach results to the PR.
+acceptance criteria end-to-end. Run it in this step, on the PR's head commit, and write
+`REQ-NNN/verify.md` (commit verified, commands, results) as the phase's evidence; an earlier
+check doesn't count. When the profile has `verify.command`, run that, not a check you invent. When
+it's empty, work the check out once: start the app (or the workspace's `run.compose`) on a scratch
+copy of any local data, never the real files, smoke-check each acceptance criterion, and stop only
+what you started. Then offer to save it as `tools/harness/verify.sh` and set `verify.command`, so
+the next REQ runs the same check. A live trial improvised a sound Docker Compose check that
+nothing kept. Attach the results to the PR.
 
 ## 9. Cloud deploy  ⛔ HITL GATE 3  *(release-manager agent)*
+**Nothing to deploy?** If the profile (or `workspace.yaml`) names no deploy target, meaning no
+`devops.cd` and no deploy pipeline in the repo (a `cloud:` value alone isn't a pipeline), don't
+ask the user about deploying. Record `run-state.sh gate gate3 not-applicable "no deploy target:
+<what you checked>"` and `run-state.sh phase deploy skipped "no deploy target"`, say so in one line,
+and go to step 10. Offer setting up a deploy pipeline as a *separate* goal, never inside this REQ.
+
 Approval must be explicit **in this session** — prior approvals don't carry over; record it with
 `run-state.sh gate gate3 passed "<name>"`. Delegate to
 **release-manager**: version, release notes from the REQ/story, checklist, deploy via the
 profile's provider plugin, watch rollout, documented rollback on failure.
 
 ## 10. Close the loop  *(memory-keeper skill)*
+**When the PR isn't merged yet** (the usual case right after Gate 2 with no deploy): say plainly that
+step 10 runs after the merge, and leave the run open at `next: close`. When the user comes back
+(any `/harness-goal`, whose resume check sees the merged branch, or `/harness-goal close REQ-NNN`),
+check that the PR is merged (`gh pr view --json state`, or `git branch -r --merged origin/<default>`),
+then run this step on the default branch, *not* on the REQ branch. Never close a REQ whose PR is
+still open, unless the user says it was abandoned (`run-state.sh close abandoned`, REQ status left
+as it is).
+
 Set REQ status `done`. **Child REQ** (has `parent:`): mark its phase `done` in the epic's `phases.md` and go back to step 2c's per-phase prompt before anything else. If `workspace-plan.md` exists, confirm every row is already `done` (it
 must be, or gate-check.sh would have blocked step 7/9) and add a closing line to its
 Integration notes. **OpenSpec REQ**: now that the change has actually shipped (deploy gate

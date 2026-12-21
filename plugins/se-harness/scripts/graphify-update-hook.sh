@@ -14,7 +14,9 @@
 #
 # Refreshes with the cheap incremental path (`graphify update --no-cluster`, see
 # /harness-mem-graphify Step 3 point 5) in the background, so the commit isn't slowed down.
-# Never does cluster/label/export/merge here — those stay in /harness-mem-graphify.
+# Never does cluster/label/export here — those stay in /harness-mem-graphify. At a mono-repo root
+# whose merged workspace graph exists, it also re-merges that graph (merge only) once the unit
+# refreshes finish.
 #
 # Run inside a unit (or a single repo), it refreshes that one. Run at a mono-repo root (no
 # .harness/profile.yaml, but a workspace.yaml), it refreshes each Graphify unit listed under
@@ -108,10 +110,46 @@ unit_paths() {
     }
   ' workspace.yaml
 }
-unit_paths | while IFS= read -r unit; do
+READY=""; REFRESHED=0
+while IFS= read -r unit; do
   case "$unit" in /*|*..*) continue ;; esac        # stay inside this repo
+  unit_ready "$unit" || continue
+  READY="$READY $unit"
   printf '%s\n' "$CHANGED" | awk -v u="$unit/" 'index($0, u) == 1 { f = 1 } END { exit !f }' || continue
-  unit_ready "$unit" && refresh "$unit"
-done
+  refresh "$unit"; REFRESHED=1
+done <<EOF
+$(unit_paths)
+EOF
+
+# The workspace graph: once /harness-mem-graphify has built one (Step 4), re-merge it from every
+# Graphify unit's graph after their refreshes finish, so the merged graph doesn't go stale (a live
+# trial found it only ever refreshed by hand). Only the merge: the merged report, labels and HTML
+# still come from a /harness-mem-graphify run. In the background, one at a time, never blocking.
+# Set SE_HARNESS_GRAPHIFY_MERGE=0 to turn it off.
+if [ "$REFRESHED" -eq 1 ] && [ -f graphify-out/graph.json ] && [ "${SE_HARNESS_GRAPHIFY_MERGE:-1}" != 0 ]; then
+  (
+    lock="graphify-out/.se-harness-merge.lock"
+    [ -n "$(find "$lock" -maxdepth 0 -mmin +30 2>/dev/null)" ] && rm -rf "$lock"
+    mkdir "$lock" 2>/dev/null || { : > "$lock/pending" 2>/dev/null; exit 0; }
+    # shellcheck disable=SC2016,SC2086  # expanded by the inner sh; $READY is a word list on purpose
+    nohup sh -c '
+      lock="$1"; shift
+      while :; do
+        rm -f "$lock/pending"
+        n=0   # wait for the unit refreshes (at most 30 minutes)
+        while [ $n -lt 360 ]; do
+          busy=0; for u in "$@"; do [ -d "$u/graphify-out/.se-harness-update.lock" ] && busy=1; done
+          [ $busy -eq 0 ] && break; sleep 5; n=$((n + 1))
+        done
+        g=""; for u in "$@"; do g="$g $u/graphify-out/graph.json"; done
+        GRAPHIFY_BACKEND=none graphify merge-graphs $g --out graphify-out/.se-harness-merge.json \
+          && [ -s graphify-out/.se-harness-merge.json ] \
+          && mv -f graphify-out/.se-harness-merge.json graphify-out/graph.json
+        rm -f graphify-out/.se-harness-merge.json
+        [ -f "$lock/pending" ] || break
+      done
+      rm -rf "$lock"' sh "$lock" $READY >/dev/null 2>&1 &
+  ) >/dev/null 2>&1
+fi
 
 exit 0
